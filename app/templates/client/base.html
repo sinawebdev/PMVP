@@ -32,8 +32,11 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='client-interface.css') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='glass.css', v='20261028') }}" />
+  {# The seasonal look, in season only (app/season.py). Last, so it can hang
+     decoration on anything above without a page having to know. #}
+  {% if season %}<link rel="stylesheet" href="{{ url_for('static', filename='season-' ~ season ~ '.css', v='20261230') }}" />{% endif %}
 </head>
-<body class="brand-shell-bg">
+<body class="brand-shell-bg{% if season %} season-{{ season }}{% endif %}">
 {# The shared icon set (macros/ui.html) — inline SVG, no icon font, so the
    portal stays Bootstrap-free while drawing the same glyph family the operator
    shell and both dashboards use.

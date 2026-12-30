@@ -1,0 +1,6 @@
+{# Falling snow for the landing hero and the sign-in panel. Decoration: hidden
+   from screen readers, never in the way of a click, still under reduced motion.
+   Positions and timings are in static/season-christmas.css. #}
+{% macro snow() -%}
+<div class="season-snow" aria-hidden="true">{% for _ in range(14) %}<i></i>{% endfor %}</div>
+{%- endmacro %}

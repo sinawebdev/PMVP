@@ -68,6 +68,7 @@
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></symbol>
 </svg>
 
+{% if season %}<p class="season-band"><span>{{ season_greeting.split("!")[0] }}!</span>{{ season_greeting.split("!")[1] }} from {{ app_brand_name }}.</p>{% endif %}
 <header class="site-header" data-header>
   <div class="site-header-inner">
     <a class="logo" href="{{ url_for('main.index') }}" aria-label="{{ app_brand_name }} home">{{ logo() }}</a>
@@ -89,6 +90,7 @@
 
 <main id="main" tabindex="-1">
 <div class="landing-mark-stage" data-mark-stage>
+{% if season %}{% from 'macros/season.html' import snow %}{{ snow() }}{% endif %}
 <div class="scroll-mark-layer" aria-hidden="true">
  <div class="scroll-mark-window">
   <div class="hero-mark" aria-hidden="true" data-mark-anim data-mark-scroll data-media-class="hero-mark-media" data-video-lg="{{ url_for('static', filename='img/payrolla-mark-scroll-lg.mp4') }}" data-video-sm="{{ url_for('static', filename='img/payrolla-mark-scroll-sm.mp4') }}">

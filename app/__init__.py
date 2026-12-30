@@ -353,6 +353,13 @@ def create_app():
     # notice. Blank until the business has given one; the pages then omit it.
     app.config["COMPANY_ADDRESS"] = (os.getenv("COMPANY_ADDRESS") or "").strip()
     app.config["SERVICE_SLUG"] = os.getenv("SERVICE_SLUG", "payrolla")
+    # The seasonal look: auto (by date), off, or christmas to preview it.
+    from app.season import SETTINGS as season_settings
+
+    app.config["SEASON_THEME"] = (os.getenv("SEASON_THEME") or "auto").strip().lower()
+    if app.config["SEASON_THEME"] not in season_settings:
+        app.logger.warning("SEASON_THEME ignored: use auto, off or christmas")
+        app.config["SEASON_THEME"] = "auto"
     # Public desktop installer hosted outside this app. Per-firm builds carry
     # their customer's license and must not be used for a general download.
     # Which request header carries the real client address (app.client_ip).
@@ -929,6 +936,15 @@ def create_app():
             "support_email": app.config["SUPPORT_EMAIL"],
             "company_address": app.config["COMPANY_ADDRESS"],
         }
+
+    @app.context_processor
+    def inject_season():
+        # The seasonal look and its greeting (app/season.py). Read per request,
+        # so it starts and ends on its own date without a deploy or a restart.
+        from app.season import current_season, greeting
+
+        season = current_season(app.config["SEASON_THEME"])
+        return {"season": season, "season_greeting": greeting(season)}
 
     @app.context_processor
     def inject_user_greeting():
