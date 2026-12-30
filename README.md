@@ -56,7 +56,7 @@ Payrolla serves two audiences from one codebase, separated into **two planes**
 2. **Raw Hours Engine** (`app/raw_engine/`) — for clients who submit hours only.
    Seeds a per-client wage-rate context, ingests a thin hours upload, computes
    gross → statutory → net, and produces the same operational outputs (wage
-   sheet, GRA PAYE return, bank listing, payslip PDFs).
+   sheet, GRA PAYE return, SSNIT and Tier 2 reports, bank listing, payslip PDFs).
 
 The engines are **frozen and parity-pinned** (`tests/test_engine_parity.py`):
 identical inputs always produce identical figures.

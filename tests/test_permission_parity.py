@@ -223,6 +223,8 @@ class AffordanceParityTests(unittest.TestCase):
             f'href="{base}/export/bank-listing"',
             f'href="{base}/export/wages-sheet"',
             f'href="{base}/export/gra-paye"',
+            f'href="{base}/export/ssnit"',
+            f'href="{base}/export/tier-2"',
         )
 
     def test_payroll_detail_affordances_match_capabilities(self):

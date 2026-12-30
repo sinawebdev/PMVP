@@ -19,7 +19,7 @@ from flask import (
 )
 from flask_login import current_user
 
-from app import db
+from app import db, pension_files
 from app.audit import record_audit
 from app.auth import role_required
 from app.permissions import (
@@ -2199,6 +2199,7 @@ def run_reports(run_id):
         # must name whoever the download below will name.
         employer_name=employer_for_run(run),
         has_rows=run.item_count > 0,
+        pensions=pension_files.overviews(run),
     )
 
 
@@ -2252,6 +2253,35 @@ def export_gra_paye_route(run_id):
         tax_office=os.getenv("CHRISNAT_TAX_OFFICE", "") if has_bureau else "",
     )
     record_audit("GRA PAYE schedule export", payroll_run, "GRA PAYE schedule generated.")
+    db.session.commit()
+    return send_file(file_path, as_attachment=True)
+
+
+@payroll_bp.route("/runs/<int:run_id>/export/ssnit")
+@role_required(*PAYROLL_ROLES)
+def export_ssnit_route(run_id):
+    """SSNIT's monthly contribution report (Tier 1, 13.5%) for the run."""
+    return _export_pension_file(run_id, "ssnit")
+
+
+@payroll_bp.route("/runs/<int:run_id>/export/tier-2")
+@role_required(*PAYROLL_ROLES)
+def export_tier_2_route(run_id):
+    """The Tier 2 trustee's monthly contribution report (5%) for the run."""
+    return _export_pension_file(run_id, "tier-2")
+
+
+def _export_pension_file(run_id, kind):
+    payroll_run = db.get_or_404(PayrollRun, run_id)
+    blocked = pension_files.overview(payroll_run, kind)["blocked"]
+    if blocked:
+        flash(blocked, "warning")
+        return redirect(url_for("payroll.run_reports", run_id=run_id))
+    file_path = pension_files.export_pension_file(
+        payroll_run, kind, current_app.config["EXPORT_FOLDER"], employer_for_run(payroll_run)
+    )
+    title = pension_files.FILES[kind].title
+    record_audit(f"{title} export", payroll_run, f"{title} generated.")
     db.session.commit()
     return send_file(file_path, as_attachment=True)
 
