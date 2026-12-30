@@ -28,7 +28,7 @@
    doing and when. `user_greeting` is the same resolve_display_name rule the
    company portal greets by, so both planes greet the same person the same way. #}
 {% block page_title %}Payroll operations{% endblock %}
-{% block page_subtitle %}{{ user_greeting }} — {{ period_label }} across every client company on the book.{% endblock %}
+{% block page_subtitle %}{{ user_greeting }}{% if season_greeting %}. <span class="season-greeting">{{ season_greeting }}</span>{% endif %} — {{ period_label }} across every client company on the book.{% endblock %}
 {% block page_actions %}
 {# One dominant action, two secondaries. Neither secondary is repeated in the
    period toolbar below — an action offered twice on one screen reads as two

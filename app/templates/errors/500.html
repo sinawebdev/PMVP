@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# No seasonal decoration on a page that says something went wrong. #}
+{% set season = none %}
 {% block title %}Something went wrong · {{ app_name }}{% endblock %}
 {% block page_title %}Something went wrong{% endblock %}
 {% block page_intro %}An unexpected error occurred on our side. The team has been notified.{% endblock %}

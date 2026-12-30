@@ -1,4 +1,6 @@
 {% extends "client/base.html" %}
+{# No seasonal decoration on a page that says something went wrong. #}
+{% set season = none %}
 {% import "macros/ui.html" as ui %}
 {#- The tenant plane's own error page.
 

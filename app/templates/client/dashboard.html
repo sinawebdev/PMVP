@@ -35,7 +35,7 @@
          subject leads, and the greeting rides along with the period. #}
       <h1>{{ company.name }}</h1>
       <p class="sub">
-        {{ user_greeting }}
+        {{ user_greeting }}{% if season_greeting %}. <span class="season-greeting">{{ season_greeting }}</span>{% endif %}
         {%- if run %} · reporting on {{ run.month }} {{ run.year }}{% endif %}
       </p>
     </div>

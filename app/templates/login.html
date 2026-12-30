@@ -5,7 +5,7 @@
 {% block public_content %}
 {% from 'macros/brand.html' import logo, mark_watermark with context %}
 <main class="auth-page">{{ mark_watermark() }}
-  <aside class="auth-story" aria-label="About {{ app_brand_name }}">
+  <aside class="auth-story" aria-label="About {{ app_brand_name }}">{% if season %}{% from 'macros/season.html' import snow %}{{ snow() }}{% endif %}
     <a class="auth-brand" href="{{ url_for('main.index') }}">{{ logo() }}</a>
     <div class="auth-story-copy">
       <p class="auth-eyebrow">Payroll software for Ghana</p>

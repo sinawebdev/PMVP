@@ -29,8 +29,11 @@
     {% block head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='glass.css', v='20261028') }}">
+    {# The seasonal look, in season only (app/season.py). Last, so it can hang
+       decoration on anything above without a page having to know. #}
+    {% if season %}<link rel="stylesheet" href="{{ url_for('static', filename='season-' ~ season ~ '.css', v='20261230') }}">{% endif %}
 </head>
-<body class="brand-shell-bg">
+<body class="brand-shell-bg{% if season %} season-{{ season }}{% endif %}">
 <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
 {% if current_user.is_authenticated %}
 {# The shared icon set (macros/ui.html) — inline SVG, the same glyph family the
