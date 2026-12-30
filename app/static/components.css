@@ -1425,3 +1425,8 @@
    there is the browser's blue. On a tinted notice it takes the notice's ink. */
 .text-link { color: var(--brand-dark); font-weight: 600; text-underline-offset: 2px; }
 .flash .text-link, .alert .text-link { color: inherit; }
+
+/* The yearly SSNIT limits: the amounts matter only once "They changed" is
+   chosen. Browsers without :has() keep showing them, which still works. */
+.yearly-answer:has(#answer-same:checked) .yearly-changed,
+.yearly-answer:not(:has(:checked)) .yearly-changed { display: none; }

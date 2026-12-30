@@ -14,6 +14,10 @@ import math
 from app.money import D, money
 
 
+# Starts the refusal below, and is how app.yearly_rates finds the runs it stopped.
+LIMITS_NOT_CONFIRMED = "Confirm SSNIT limits for this payroll year"
+
+
 class DeductionPolicyError(ValueError):
     """The payroll needs an evidenced configuration before it can be costed."""
 
@@ -130,7 +134,7 @@ def deduction_adjustments(
         limits_year = int(getattr(rate, "ssnit_limits_year", None) or 2026)
         if period is None or period.year != limits_year:
             raise DeductionPolicyError(
-                "Confirm SSNIT limits for this payroll year before calculating "
+                f"{LIMITS_NOT_CONFIRMED} before calculating "
                 "pension deductions. The configured notice covers "
                 f"{limits_year}."
             )

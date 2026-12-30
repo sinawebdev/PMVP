@@ -174,7 +174,8 @@ MAX_SIGNALS = 4
 
 
 def platform_risk_signals(held_count, pending_approvals, warning_count,
-                          awaiting_credentials=0, new_applications=0, limit=MAX_SIGNALS):
+                          awaiting_credentials=0, new_applications=0, limit=MAX_SIGNALS,
+                          rates_year=None, rates_blocking=False):
     """Book-wide action items, worst first: ``[{tone, title, detail, action,
     endpoint}]``, the contract ``macros/dashboard.html::signal`` renders.
 
@@ -190,6 +191,22 @@ def platform_risk_signals(held_count, pending_approvals, warning_count,
     nothing they can act on.
     """
     signals = []
+
+    # First, because it is the cause and the held runs below are the effect: until
+    # the year is confirmed every company's payroll for it stops at the tax.
+    if rates_year:
+        signals.append({
+            "tone": "danger" if rates_blocking else "warn",
+            "title": f"Confirm SSNIT's limits for {rates_year}",
+            "detail": (
+                f"Payroll for {rates_year} is being held until you do."
+                if rates_blocking else
+                f"Payroll for {rates_year} can't be worked out until you do. SSNIT's notice has "
+                "come out in January."
+            ),
+            "action": "Confirm limits",
+            "endpoint": "statutory.yearly",
+        })
 
     if held_count:
         signals.append({

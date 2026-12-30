@@ -50,6 +50,7 @@ PAYROLLA_ONLY = {
     "plans.licences", "plans.customer", "plans.new", "plans.edit",    # every customer's licence
     "plans.add_payment", "plans.remove_payment", "plans.suspend", "plans.resume",
     "main.db_health", "main.db_health_json",                         # infrastructure
+    "statutory.yearly", "statutory.calculate_waiting",               # the default rates are Payrolla's
     "distribution.dashboard", "distribution.dashboard_fragment",     # worker health across every tenant
     "bureaus.approve_request", "bureaus.convert_company",            # creating bureaus is Payrolla's
     "bureaus.approve_own_payroll",                                   # approving applications is Payrolla's

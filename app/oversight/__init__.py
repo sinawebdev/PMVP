@@ -75,18 +75,10 @@ def risk_queue():
     )
 
 
-@oversight_bp.route("/runs/<int:run_id>/risk-check", methods=["POST"])
-@platform_required
-def risk_check(run_id):
-    """Score (or re-score) a run through the risk gate and park it accordingly."""
-    run = db.get_or_404(PayrollRun, run_id)
-    if run.status not in RISK_GATED_STATUSES:
-        flash(
-            f"Run is {run.status}; the risk gate only applies before approval.",
-            "warning",
-        )
-        return redirect(url_for("payroll.detail", run_id=run.id))
-    verdict = apply_risk_gate(run, when=datetime.now(timezone.utc))
+def score(run, when):
+    """Put ``run`` through the risk gate, move it to Held or Auto-Accepted, and
+    record why. Returns the verdict. Caller commits."""
+    verdict = apply_risk_gate(run, when=when)
     run.status = HELD if verdict.held else AUTO_ACCEPTED
     reasons = verdict.reasons_text() or "No rule tripped."
     record_audit("Risk gate evaluated", run, f"Verdict: {verdict.status}. {reasons}")
@@ -100,6 +92,21 @@ def risk_check(run_id):
         payload={"status": verdict.status, "reasons": verdict.reasons},
         recipients=tenant_users(run.client_company_id) if verdict.held else None,
     )
+    return verdict
+
+
+@oversight_bp.route("/runs/<int:run_id>/risk-check", methods=["POST"])
+@platform_required
+def risk_check(run_id):
+    """Score (or re-score) a run through the risk gate and park it accordingly."""
+    run = db.get_or_404(PayrollRun, run_id)
+    if run.status not in RISK_GATED_STATUSES:
+        flash(
+            f"Run is {run.status}; the risk gate only applies before approval.",
+            "warning",
+        )
+        return redirect(url_for("payroll.detail", run_id=run.id))
+    verdict = score(run, when=datetime.now(timezone.utc))
     db.session.commit()
     if verdict.held:
         flash("Run held for review — a risk rule was tripped.", "warning")
