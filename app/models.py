@@ -353,6 +353,12 @@ class PayrollRun(db.Model):
         db.ForeignKey("statutory_rates.id", name="fk_payroll_run_statutory_rate"),
     )
     statutory_rate = db.relationship("StatutoryRate")
+    # Why the last tax calculation failed, in words a payroll clerk can act on.
+    # NULL means it succeeded, or the run predates the column. While it is set
+    # the run still shows the uploaded figures, so the risk gate holds it, and it
+    # cannot be approved until someone releases that hold (app/risk.py,
+    # permissions.can_approve_run).
+    calculation_error = db.Column(db.String(500))
     total_workers = db.Column(db.Integer, default=0)
     total_rows_imported = db.Column(db.Integer, default=0)
     total_unique_workers = db.Column(db.Integer, default=0)

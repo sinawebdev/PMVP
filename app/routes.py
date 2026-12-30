@@ -37,7 +37,7 @@ from app.models import (
     User,
 )
 
-from app.payroll_status import CLOSED_STATUSES, PENDING_STATUSES
+from app.payroll_status import APPROVABLE_STATUSES, CLOSED_STATUSES
 
 main_bp = Blueprint("main", __name__)
 
@@ -177,7 +177,6 @@ def dashboard():
         month=selected_month,
         year=selected_year,
     ).all()
-    pending_statuses = PENDING_STATUSES
     from app.analytics import MONTH_INDEX, totals_trend, up_to_period
 
     # Eager-load the two relationships every figure below walks. Without this,
@@ -213,7 +212,7 @@ def dashboard():
         year_query = year_query.filter(PayrollRun.client_company_id.in_(scope))
     known_years = {row[0] for row in year_query.distinct().all() if row[0]}
     known_years.update({now.year - 1, now.year, now.year + 1, selected_year})
-    pending_approvals = operator_query(PayrollRun).filter(PayrollRun.status.in_(pending_statuses)).count()
+    pending_approvals = operator_query(PayrollRun).filter(PayrollRun.status.in_(APPROVABLE_STATUSES)).count()
     warning_count = operator_query(PayrollItem).filter(PayrollItem.validation_status == "Warning").count()
 
     # Payslip delivery rate for the selected period: distinct workers whose payslip was
@@ -758,7 +757,7 @@ def client_detail(client_id):
             run.total_ssnit + run.total_ssnit_employer for run in current_runs
         ),
         pending_approvals=sum(
-            1 for run in client.payroll_runs if run.status in PENDING_STATUSES
+            1 for run in client.payroll_runs if run.status in APPROVABLE_STATUSES
         ),
         validation_warnings=sum(run.warning_count for run in client.payroll_runs),
     )

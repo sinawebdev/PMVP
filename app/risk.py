@@ -1,6 +1,6 @@
 """Run risk gate — deterministic pre-approval checks (Payrolla Phase 5).
 
-When a payroll run is submitted, three rules decide whether it can auto-accept or
+When a payroll run is submitted, four rules decide whether it can auto-accept or
 must be **held for platform review**. A run tripping ANY rule is HELD; a run that
 trips none is AUTO-ACCEPTED. The rules are pure functions of the run and the
 client's previous *closed* run (Approved/Processed) — no side effects, no
@@ -13,6 +13,9 @@ Thresholds settled with Sina (2026-07-16); see the project decisions notes:
            by more than ``NET_PAY_VARIANCE_PCT``.
   Rule 3 — Headcount swing: worker count differs from the previous closed run by
            more than ``HEADCOUNT_SWING_PCT``.
+  Rule 4 — Tax not worked out: the last statutory calculation failed, so the run
+           still shows the uploaded figures (``PayrollRun.calculation_error``).
+           Not a threshold: such a run is never accepted.
 
 ``apply_risk_gate`` persists the verdict onto the run (risk_status / risk_reasons
 / risk_checked_at); the caller owns the PayrollRun.status lifecycle transition.
@@ -111,11 +114,27 @@ def _pct(current, previous):
 
 
 def evaluate_run(run):
-    """Score ``run`` against the three rules. Returns a :class:`RiskVerdict`.
+    """Score ``run`` against the four rules. Returns a :class:`RiskVerdict`.
 
     Pure/read-only: computes but does not persist. ``apply_risk_gate`` persists.
     """
     checks = []
+
+    # Rule 4 — first in the list because it makes the other figures unreliable:
+    # an uploaded net pay with no tax taken is what Rule 2 would be comparing.
+    error = getattr(run, "calculation_error", None)
+    checks.append(
+        RiskCheck(
+            "tax_calculation",
+            "Tax calculation",
+            bool(error),
+            (
+                f"Tax could not be worked out, so this run shows the uploaded figures. {error}"
+                if error
+                else "PAYE and SSNIT have no calculation error on record."
+            ),
+        )
+    )
 
     # Rule 1 — New-client hold.
     prior = _prior_run_count(run)
@@ -428,6 +447,7 @@ def held_runs(limit=None):
 # chip label. Matched on the fixed phrasing evaluate_run emits (above), longest
 # first so "worker count" cannot be claimed by a looser pattern.
 _REASON_RULES = (
+    ("tax", "Tax", ("tax could not be worked out",)),
     ("new-client", "New client", ("new-client", "runs are always reviewed", "first ")),
     ("net_pay", "Net pay", ("net pay",)),
     ("headcount", "Headcount", ("workers vs previous", "worker count", "0 workers")),

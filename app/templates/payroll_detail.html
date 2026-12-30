@@ -54,6 +54,16 @@
 </div>
 {% endif %}
 
+{% if payroll_run.calculation_error %}
+<div class="alert alert-danger d-flex align-items-start gap-2 mt-3" role="alert">
+    <i class="bi bi-exclamation-triangle-fill mt-1"></i>
+    <div>
+        <strong>Tax could not be worked out.</strong>
+        These are the uploaded figures, not {{ app_brand_name }}'s. {{ payroll_run.calculation_error }}
+    </div>
+</div>
+{% endif %}
+
 <div class="mt-3">{{ lc.progress_stepper(run_progress(payroll_run, run_distributed)) }}</div>
 
 {{ ui.tabs([

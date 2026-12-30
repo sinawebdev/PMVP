@@ -70,7 +70,7 @@
                  the reviewer onto the run they just cleared. `type="button"`
                  with hx-post keeps these OUT of the bulk form above — a nested
                  <form> is invalid HTML and browsers silently drop it. #}
-              {% if can_approve_run(role, run) %}
+              {% if can_approve_run(role, run) and not run.calculation_error %}
               <button class="btn btn-sm btn-success" type="button"
                       hx-post="{{ url_for('payroll.approve', run_id=run.id) }}"
                       hx-target="#runs-body" hx-swap="outerHTML"
