@@ -61,7 +61,7 @@ NAV = (
     NavItem("dashboard", "Dashboard", "grid", "main.dashboard",
             frozenset({"main"}), None, "primary"),
     NavItem("clients", "Clients", "building", "main.clients",
-            frozenset({"employees", "access"}), None, "primary"),
+            frozenset({"employees", "access", "demo", "plans"}), None, "primary"),
     NavItem("payroll", "Payroll", "wallet", "payroll.runs",
             frozenset({"payroll", "oversight"}), can_operate_payroll, "primary"),
     NavItem("payslips", "Payslips", "file-text", "payslip.index",
@@ -86,6 +86,7 @@ _ENDPOINT_OVERRIDES = {
     "main.edit_client": "clients",
     "main.client_onboarding": "clients",
     "main.search": "clients",
+    "main.search_suggest": "clients",
 }
 
 

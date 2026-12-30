@@ -35,10 +35,12 @@ tenant user's data horizon.
 """
 
 from app.payroll_status import (
+    APPROVABLE_STATUSES,
     APPROVED,
     DELETABLE_STATUSES,
     DRAFT,
     PENDING_STATUSES,
+    RISK_RELEASED,
     SENDABLE_STATUSES,
 )
 from app.roles import (
@@ -99,6 +101,13 @@ CLIENT_MANAGEMENT_ROLES = frozenset({"admin", *SUPERUSERS, BUREAU_ADMIN})
 # gate keeps bureaus off every endpoint not opened to them (access requests,
 # licences and database health among them) whatever group they are in.
 
+# A payroll bureau's own staff list: invite colleagues, change their role, remove
+# them (app.team). Only bureau_admin uses it; the superusers are members because
+# every operator group carries them (tests/test_permission_parity.py), but the
+# page is a 404 for anyone who isn't on a bureau's staff (team.bureau_team_required),
+# so it never lets Payrolla staff mint logins.
+TEAM_ROLES = frozenset({*SUPERUSERS, BUREAU_ADMIN})
+
 # Platform infrastructure surfaces (database health). Operator-only telemetry —
 # not business function; Phase 3 moves its links out of user-facing nav.
 PLATFORM_OPS_ROLES = frozenset({"admin", *SUPERUSERS})
@@ -116,6 +125,12 @@ def can_operate_payroll(role):
 def can_maintain_roster(role):
     """May create/edit/deactivate employees on the operator plane."""
     return _in(role, REP_ROLES)
+
+
+def can_manage_team(role):
+    """May manage their bureau's staff list. Templates also require a bureau
+    (``current_bureau``), the same condition the route enforces."""
+    return _in(role, TEAM_ROLES)
 
 
 def can_view_audit(role):
@@ -224,21 +239,33 @@ def can_bulk_approve_reject(role):
 
 
 def can_approve_run(role, run):
-    """May approve a run awaiting sign-off (Draft or Pending Approval).
+    """May approve a run awaiting sign-off (APPROVABLE_STATUSES: Draft, Pending
+    Approval, or accepted by the risk gate).
 
     A run with no worker rows cannot be approved at all, by anyone. Approval is
     the sign-off that releases payslips, and signing off on an empty run means
     attesting to a payroll that pays nobody — the likeliest cause is an import
     that silently produced nothing, which approving would then bless. The status
-    check alone used to allow it (Phase 2, Task 2.4)."""
+    check alone used to allow it (Phase 2, Task 2.4).
+
+    Nor can one whose tax could not be worked out (``calculation_error``): it
+    still shows the uploaded figures, which may have no PAYE or SSNIT taken. The
+    way through is deliberate, not closed: the risk gate holds such a run, and
+    releasing that hold is the recorded decision to accept its figures. Without
+    it, one salary outside the SSNIT range would stop a whole firm's payday."""
     if (getattr(run, "total_workers", 0) or 0) <= 0:
         return False
-    return _in(role, APPROVAL_ROLES) and run.status in PENDING_STATUSES
+    if (
+        getattr(run, "calculation_error", None)
+        and getattr(run, "risk_status", None) != RISK_RELEASED
+    ):
+        return False
+    return _in(role, APPROVAL_ROLES) and run.status in APPROVABLE_STATUSES
 
 
 def can_reject_run(role, run):
-    """May reject a run awaiting sign-off (Draft or Pending Approval)."""
-    return _in(role, APPROVAL_ROLES) and run.status in PENDING_STATUSES
+    """May reject a run awaiting sign-off (APPROVABLE_STATUSES)."""
+    return _in(role, APPROVAL_ROLES) and run.status in APPROVABLE_STATUSES
 
 
 def can_mark_run_processed(role, run):
@@ -293,6 +320,16 @@ BRANDING_ROLES = frozenset({CLIENT_ADMIN})
 def can_manage_branding(role):
     """May edit their own company's payslip branding (tenant plane)."""
     return _in(role, BRANDING_ROLES)
+
+
+# The company's own logins: invite colleagues, change their role, remove them
+# (app.team). client_admin-only, like branding.
+COMPANY_TEAM_ROLES = frozenset({CLIENT_ADMIN})
+
+
+def can_manage_company_team(role):
+    """May manage their own company's logins (tenant plane)."""
+    return _in(role, COMPANY_TEAM_ROLES)
 
 
 # Send, resend or cancel the company's own payslip distribution. client_admin-only,

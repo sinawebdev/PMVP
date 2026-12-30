@@ -28,6 +28,10 @@ class User(UserMixin, db.Model):
     # treated as active because they have a usable password already.
     invited_at = db.Column(db.DateTime)
     activated_at = db.Column(db.DateTime)
+    # Set when an admin removes the login from its team (app.team). The row
+    # stays, because runs, expenses and the audit trail point at it; the login
+    # just stops working (is_active below, and the user loader in app/__init__).
+    disabled_at = db.Column(db.DateTime)
 
     client_company = db.relationship("ClientCompany")
     bureau = db.relationship("Bureau", foreign_keys=[bureau_id])
@@ -42,6 +46,11 @@ class User(UserMixin, db.Model):
     @property
     def invite_pending(self):
         return self.invited_at is not None and self.activated_at is None
+
+    @property
+    def is_active(self):
+        # Flask-Login's hook: login_user() refuses an inactive user.
+        return self.disabled_at is None
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -66,6 +75,9 @@ class Bureau(db.Model):
     contact_email = db.Column(db.String(160))
     phone = db.Column(db.String(40))
     created_at = db.Column(db.DateTime, default=utc_now)
+    # The staff-only demo workspace (app.demo_workspace): fake data whose
+    # payslips are never really sent, and which Remove may delete outright.
+    is_demo = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     companies = db.relationship("ClientCompany", back_populates="bureau")
 
@@ -113,6 +125,10 @@ class ClientCompany(db.Model):
     # Its people sign in as the bureau's staff, so it needs no logins of its
     # own and must never be flagged as awaiting credentials.
     bureau_home = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # A demo workspace company (app.demo_workspace). Payslips for it are never
+    # handed to a real provider (app.distribution.demo). Set for every company
+    # of a demo bureau by _demo_bureau_companies_are_demo below.
+    is_demo = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     bureau = db.relationship("Bureau", back_populates="companies")
     employees = db.relationship("Employee", back_populates="client_company")
@@ -337,6 +353,12 @@ class PayrollRun(db.Model):
         db.ForeignKey("statutory_rates.id", name="fk_payroll_run_statutory_rate"),
     )
     statutory_rate = db.relationship("StatutoryRate")
+    # Why the last tax calculation failed, in words a payroll clerk can act on.
+    # NULL means it succeeded, or the run predates the column. While it is set
+    # the run still shows the uploaded figures, so the risk gate holds it, and it
+    # cannot be approved until someone releases that hold (app/risk.py,
+    # permissions.can_approve_run).
+    calculation_error = db.Column(db.String(500))
     total_workers = db.Column(db.Integer, default=0)
     total_rows_imported = db.Column(db.Integer, default=0)
     total_unique_workers = db.Column(db.Integer, default=0)
@@ -1343,3 +1365,19 @@ def _user_scope_is_consistent(_mapper, _connection, user):
     from app.bureau_scope import require_bureau_consistency
 
     require_bureau_consistency(user)
+
+
+# Every company a demo bureau runs is a demo company, whichever screen made it.
+# Without this, a client the demo bureau admin adds through the ordinary "add
+# client" form would be a real company: its payslips would really go out, and
+# the workspace's Remove would refuse to delete a bureau that still owns it.
+@db.event.listens_for(ClientCompany, "before_insert")
+@db.event.listens_for(ClientCompany, "before_update")
+def _demo_bureau_companies_are_demo(_mapper, connection, company):
+    if company.is_demo or company.bureau_id is None:
+        return
+    bureau_is_demo = connection.scalar(
+        db.select(Bureau.is_demo).where(Bureau.id == company.bureau_id)
+    )
+    if bureau_is_demo:
+        company.is_demo = True

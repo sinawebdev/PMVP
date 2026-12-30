@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{# No seasonal decoration on a page that says something went wrong. #}
+{% set season = none %}
 {% block title %}Page not found · {{ app_name }}{% endblock %}
 {% block page_title %}Page not found{% endblock %}
 {% block page_intro %}That link led somewhere that doesn't exist. Nothing was changed.{% endblock %}

@@ -353,6 +353,13 @@ def create_app():
     # notice. Blank until the business has given one; the pages then omit it.
     app.config["COMPANY_ADDRESS"] = (os.getenv("COMPANY_ADDRESS") or "").strip()
     app.config["SERVICE_SLUG"] = os.getenv("SERVICE_SLUG", "payrolla")
+    # The seasonal look: auto (by date), off, or christmas to preview it.
+    from app.season import SETTINGS as season_settings
+
+    app.config["SEASON_THEME"] = (os.getenv("SEASON_THEME") or "auto").strip().lower()
+    if app.config["SEASON_THEME"] not in season_settings:
+        app.logger.warning("SEASON_THEME ignored: use auto, off or christmas")
+        app.config["SEASON_THEME"] = "auto"
     # Public desktop installer hosted outside this app. Per-firm builds carry
     # their customer's license and must not be used for a general download.
     # Which request header carries the real client address (app.client_ip).
@@ -373,11 +380,12 @@ def create_app():
     # Desktop trial licences (app.desktop_licences). The key is the dedicated
     # server trial key, never the master key; without it the feature is off.
     app.config["TRIAL_LICENCE_SIGNING_KEY"] = (os.getenv("TRIAL_LICENCE_SIGNING_KEY") or "").strip()
-    app.config["TRIAL_LICENCE_EXPIRY"] = os.getenv("TRIAL_LICENCE_EXPIRY", "2027-01-31")
+    app.config["TRIAL_LICENCE_EXPIRY"] = os.getenv("TRIAL_LICENCE_EXPIRY", "2027-03-31")
     app.config["TRIAL_MAX_EMPLOYEES"] = int(os.getenv("TRIAL_MAX_EMPLOYEES", "500"))
-    # The offer as advertised. Deliberately earlier than TRIAL_LICENCE_EXPIRY:
-    # the extra month lets a firm finish December payroll in early January.
-    app.config["TRIAL_OFFER_ENDS"] = os.getenv("TRIAL_OFFER_ENDS", "2026-12-31")
+    # The offer as advertised. Both dates moved to 31 March 2027 on 2026-12-30
+    # (from 31 December and 31 January), so firms on the trial keep working
+    # while paid licences are being built.
+    app.config["TRIAL_OFFER_ENDS"] = os.getenv("TRIAL_OFFER_ENDS", "2027-03-31")
     # Sign-in hints on the login page. Only meaningful where the demo roster was
     # actually seeded, and hard-off in production — a real deployment must never
     # advertise accounts, seeded or not.
@@ -770,6 +778,8 @@ def create_app():
         can_manage_wage_rates,
         can_maintain_roster,
         can_manage_branding,
+        can_manage_company_team,
+        can_manage_team,
         can_mark_run_processed,
         can_use_raw_engine,
         can_view_platform_ops,
@@ -792,6 +802,7 @@ def create_app():
         delivery_is_simulated,
         simulated_channel_labels,
     )
+    from app.distribution.demo import is_demo_company
 
     app.jinja_env.globals.update(
         # Whether payslip "delivery" is still the console no-op. A console send
@@ -800,6 +811,9 @@ def create_app():
         # honest disclosure on it.
         delivery_is_simulated=delivery_is_simulated,
         simulated_channel_labels=simulated_channel_labels,
+        # A demo workspace company (app.demo_workspace): its payslips are never
+        # really sent, whatever providers are live, and the screens say so.
+        is_demo_company=is_demo_company,
         # Risk-gate verdict badge (label + semantic tone) from the run's persisted
         # risk_status — one mapping in app/risk.py for the operator run page and
         # the tenant portal, so a released run stops reading as held in both.
@@ -844,11 +858,15 @@ def create_app():
         # Tenant-plane capabilities (client portal).
         can_record_expenses=can_record_expenses,
         can_manage_branding=can_manage_branding,
+        can_manage_company_team=can_manage_company_team,
+        # Bureau staff list (operator plane); templates pair it with current_bureau.
+        can_manage_team=can_manage_team,
     )
 
     from app.access_requests import access_bp
     from app.desktop_licences import licences_bp
     from app.bureaus import bureaus_bp
+    from app.demo_page import demo_bp
     from app.desktop_release import desktop_release_bp
     from app.audit import audit_bp
     from app.auth import auth_bp
@@ -866,10 +884,12 @@ def create_app():
     from app.raw_engine.web import raw_engine_bp
     from app.routes import main_bp
     from app.statutory import statutory_bp
+    from app.team import team_bp
 
     app.register_blueprint(access_bp)
     app.register_blueprint(licences_bp)
     app.register_blueprint(bureaus_bp)
+    app.register_blueprint(demo_bp)
     app.register_blueprint(desktop_release_bp)
     app.register_blueprint(invites_bp)
     app.register_blueprint(password_reset_bp)
@@ -891,12 +911,25 @@ def create_app():
     app.register_blueprint(raw_engine_bp)
     app.register_blueprint(oversight_bp)
     app.register_blueprint(notifications_bp)
+    app.register_blueprint(team_bp)
+    # Imported everywhere, so migrations and create_all know the tables; the
+    # screens stay off a desktop install (see app.licence_pages).
+    from app.licence_pages import plans_bp
+
+    if not is_desktop:
+        app.register_blueprint(plans_bp)
 
     # Payroll bureaus: hold a bureau's staff to their own client companies on
     # the operator plane. Deny by default (app/bureau_scope.py).
     from app import bureau_scope
 
     bureau_scope.register(app)
+
+    # Every change to an employee record lands in the audit trail, whichever
+    # route or import made it (app/employee_audit.py).
+    from app import employee_audit
+
+    employee_audit.register(db)
 
     @app.context_processor
     def inject_app_identity():
@@ -912,6 +945,15 @@ def create_app():
             "support_email": app.config["SUPPORT_EMAIL"],
             "company_address": app.config["COMPANY_ADDRESS"],
         }
+
+    @app.context_processor
+    def inject_season():
+        # The seasonal look and its greeting (app/season.py). Read per request,
+        # so it starts and ends on its own date without a deploy or a restart.
+        from app.season import current_season, greeting
+
+        season = current_season(app.config["SEASON_THEME"])
+        return {"season": season, "season_greeting": greeting(season)}
 
     @app.context_processor
     def inject_user_greeting():
@@ -962,6 +1004,22 @@ def create_app():
         except Exception:  # noqa: BLE001
             db.session.rollback()
             return {"notif_unread": 0}
+
+    @app.context_processor
+    def inject_licence_notice():
+        # One line for a customer's administrator when their licence is ending or
+        # has ended. Fails soft, like the badge above: it is on every page.
+        from flask_login import current_user
+
+        if app.config["IS_DESKTOP"]:
+            return {"licence_notice": None}
+        try:
+            from app.licence_records import notice_for
+
+            return {"licence_notice": notice_for(current_user)}
+        except Exception:  # noqa: BLE001
+            db.session.rollback()
+            return {"licence_notice": None}
 
     @app.context_processor
     def inject_navigation():
@@ -1338,4 +1396,9 @@ def initialize_database(app):
 def load_user(user_id):
     from app.models import User
 
-    return db.session.get(User, int(user_id))
+    user = db.session.get(User, int(user_id))
+    # A login removed from its team (app.team) is signed out on its next request,
+    # not when its session cookie happens to expire.
+    if user is not None and user.disabled_at is not None:
+        return None
+    return user

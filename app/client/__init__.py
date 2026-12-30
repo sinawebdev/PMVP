@@ -159,8 +159,7 @@ def employee_edit(emp_id):
 def employee_deactivate(emp_id):
     employee = tenant_get_or_404(Employee, emp_id)
     employee.status = "Inactive"
-    record_audit("Employee deactivated", employee, f"{employee.full_name} deactivated by client.")
-    db.session.commit()
+    db.session.commit()  # audited by app.employee_audit ("Employee deactivated")
     flash(f"{employee.full_name} deactivated.", "success")
     return redirect(url_for("client.employees"))
 
@@ -170,8 +169,7 @@ def employee_deactivate(emp_id):
 def employee_reactivate(emp_id):
     employee = tenant_get_or_404(Employee, emp_id)
     employee.status = "Active"
-    record_audit("Employee reactivated", employee, f"{employee.full_name} reactivated by client.")
-    db.session.commit()
+    db.session.commit()  # audited by app.employee_audit ("Employee reactivated")
     flash(f"{employee.full_name} reactivated.", "success")
     return redirect(url_for("client.employees"))
 
@@ -218,11 +216,7 @@ def _save_employee(employee, company):
     employee.status = request.form.get("status", "Active") or "Active"
     # Keep the tenant binding invariant even on edit.
     employee.client_company_id = company.id
-    record_audit(
-        "Employee saved",
-        employee,
-        f"{employee.full_name} ({employee.staff_id}) saved by client.",
-    )
+    # Audited by app.employee_audit: one row naming each changed field.
     db.session.commit()
     flash(f"{employee.full_name} saved.", "success")
     return None
@@ -360,6 +354,16 @@ def _client_replace_runs(company_id, month, year):
     ).all():
         purge_payroll_run(run)
     return True, None
+
+
+@client_bp.route("/runs/template")
+@tenant_role_required(CLIENT_ADMIN, CLIENT_PREPARER)
+def payroll_template():
+    """The standard payroll workbook template (same file as the operator side)."""
+    from app import payroll_template as template
+
+    return send_file(template.build_template(), download_name=template.TEMPLATE_FILENAME,
+                     as_attachment=True, mimetype=template.TEMPLATE_MIMETYPE)
 
 
 @client_bp.route("/runs/upload", methods=["GET", "POST"])
@@ -668,8 +672,14 @@ def _do_client_send(run, only_failed):
         # so the confirmation must not promise the worker will receive anything.
         # The page itself carries the fuller disclosure (macros/delivery.html).
         from app.distribution.channels import delivery_is_simulated
+        from app.distribution.demo import is_demo_company
 
-        if delivery_is_simulated():
+        if is_demo_company(run.client_company):
+            outcome = (
+                "this is a demo company, so the payslips will be prepared and "
+                "recorded as sent, but no SMS or email goes out."
+            )
+        elif delivery_is_simulated():
             outcome = (
                 "delivery channels are not yet connected for your account, so the "
                 "payslips will be prepared and recorded but not actually sent."
@@ -780,3 +790,7 @@ from app.client import distribute_confirm as _distribute_confirm  # noqa: E402,F
 # Bulk import of employees from one Excel sheet (upload -> preview -> confirm),
 # shared with the operator console through app.roster_import.
 from app.client import employee_import as _employee_import  # noqa: E402,F401
+
+# Search: the company's pages and employees, with suggestions while typing
+# (app.page_search). Same import-at-the-bottom pattern.
+from app.client import search as _search  # noqa: E402,F401

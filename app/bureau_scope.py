@@ -44,14 +44,14 @@ SHARED_ENDPOINTS = frozenset({"static", "auth.logout", "password_reset.forgot", 
 # (app.statutory). tests/test_bureau_isolation.py checks these pages show a
 # bureau nothing of anyone else's.
 BUREAU_ENDPOINTS = frozenset({
-    "main.index", "main.dashboard", "main.search",
+    "main.index", "main.dashboard", "main.search", "main.search_suggest",
     "main.clients", "main.client_detail", "main.client_onboarding",
     "main.add_client", "main.edit_client",
     "invites.invite_admin", "invites.resend_invite", "password_reset.admin_send",
     "employees.roster", "employees.add", "employees.edit", "employees.deactivate",
     "employees.reactivate", "employees.delete", "employees.roster_template",
     "employees.bulk_import", "employees.bulk_import_confirm",
-    "payroll.runs", "payroll.new_run", "payroll.preview", "payroll.error_report",
+    "payroll.runs", "payroll.new_run", "payroll.payroll_template", "payroll.preview", "payroll.error_report",
     "payroll.confirm", "payroll.detail", "payroll.calculate", "payroll.edit_items",
     "payroll.submit_for_approval", "payroll.approve", "payroll.reject",
     "payroll.bulk_approve", "payroll.bulk_reject", "payroll.bulk_distribute",
@@ -72,6 +72,11 @@ BUREAU_ENDPOINTS = frozenset({
     "audit.audit_trail", "audit.add_expense",
     "notifications.inbox", "notifications.mark_read", "notifications.mark_all_read",
     "statutory.index", "statutory.new", "statutory.copy", "statutory.edit",
+    # The bureau's own staff list (app.team). Teammate ids go through
+    # OWNERSHIP_RESOLVERS["member_id"], which accepts only this bureau's logins.
+    "plans.bureau_plan",  # its own licence, taken from the login, never an id
+    "team.bureau_team", "team.bureau_invite", "team.bureau_resend",
+    "team.bureau_change_role", "team.bureau_remove", "team.bureau_restore",
 })
 
 
@@ -246,6 +251,17 @@ def _user_of_company(value):
     return user.client_company_id if user is not None else None
 
 
+def _own_teammate(value):
+    """A login on the signed-in user's own bureau staff (the Team page)."""
+    from app.models import User
+
+    user = db.session.get(User, _as_int(value))
+    bureau_id = current_bureau_id()
+    if user is None or bureau_id is None or user.bureau_id != bureau_id:
+        return None
+    return IN_SCOPE
+
+
 def _as_int(value):
     try:
         return int(value)
@@ -270,6 +286,7 @@ OWNERSHIP_RESOLVERS = {
     "batch_id": _company_of("DistributionBatch"),
     "note_id": _own_notification,
     "user_id": _user_of_company,
+    "member_id": _own_teammate,
     "rate_id": _rate_version,
 }
 

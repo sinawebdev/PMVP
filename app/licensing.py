@@ -165,14 +165,20 @@ def clean_firm_name(name):
     return text
 
 
-def issue_trial(private_key_b64, firm_name, expiry, max_employees, issued=None):
-    """A complete, signed licence document (what the desktop saves as firm.json)."""
+def issue_trial(private_key_b64, firm_name, expiry, max_employees, issued=None,
+                install_id=None):
+    """A complete, signed licence document (what the desktop saves as firm.json).
+
+    Pass ``install_id`` to extend a firm that already has a licence. The desktop
+    keeps a firm's data in a folder named after it, so a fresh id would open an
+    empty database while the real payroll sat under the old name.
+    """
     issued = issued or date.today()
     if expiry <= issued:
         raise LicenseError(f"expiry {expiry} is not after the issue date {issued}.")
     firm = clean_firm_name(firm_name)
     terms = {
-        "install_id": mint_install_id(firm),
+        "install_id": install_id or mint_install_id(firm),
         "license_expiry": expiry.isoformat(),
         "firm_name": firm,
         "license_id": mint_license_id(issued),

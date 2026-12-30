@@ -32,8 +32,11 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='client-interface.css') }}" />
   <link rel="stylesheet" href="{{ url_for('static', filename='glass.css', v='20261028') }}" />
+  {# The seasonal look, in season only (app/season.py). Last, so it can hang
+     decoration on anything above without a page having to know. #}
+  {% if season %}<link rel="stylesheet" href="{{ url_for('static', filename='season-' ~ season ~ '.css', v='20261230') }}" />{% endif %}
 </head>
-<body class="brand-shell-bg">
+<body class="brand-shell-bg{% if season %} season-{{ season }}{% endif %}">
 {# The shared icon set (macros/ui.html) — inline SVG, no icon font, so the
    portal stays Bootstrap-free while drawing the same glyph family the operator
    shell and both dashboards use.
@@ -93,6 +96,15 @@
            exactly like its neighbours; see the note in portal.css for why a
            reversible action gets no danger affordance. #}
         <div class="portal-utility">
+          {# The same search box as the operator console, over this company's
+             pages and employees (app.page_search, static/search.js). #}
+          <form class="portal-search" method="get" action="{{ url_for('client.search') }}" role="search"
+                data-suggest-url="{{ url_for('client.search_suggest') }}">
+            <label class="sr-only" for="global-search">Search pages and employees</label>
+            {{ shell_ui.icon('search', 16) }}
+            <input id="global-search" type="search" name="q" placeholder="Search…" value="{{ request.args.get('q', '') if ep == 'client.search' else '' }}">
+          </form>
+
           <a class="utility-btn" href="{{ url_for('notifications.inbox') }}"
              {% if ep and ep.startswith('notifications.') %}aria-current="page"{% endif %}>
             {{ shell_ui.icon('bell', 19) }}
@@ -100,13 +112,15 @@
             {% if notif_unread %}<span class="utility-badge" aria-hidden="true">{{ notif_unread }}</span>{% endif %}
           </a>
 
-          {% if can_manage_branding(role) %}
+          {% if can_manage_branding(role) or can_manage_company_team(role) %}
           <details class="utility-menu">
-            <summary class="utility-btn" {% if ep == 'client.branding' %}aria-current="page"{% endif %}>
+            <summary class="utility-btn" {% if ep in ('client.branding', 'team.company_team', 'plans.company_plan') %}aria-current="page"{% endif %}>
               {{ shell_ui.icon('settings', 19) }}<span class="sr-only">Settings</span>
             </summary>
             <div class="utility-pop">
-              <a href="{{ url_for('client.branding') }}">{{ shell_ui.icon('palette', 17) }}Branding</a>
+              {% if can_manage_company_team(role) %}<a href="{{ url_for('team.company_team') }}">{{ shell_ui.icon('users', 17) }}Team</a>
+              {% if not config.IS_DESKTOP %}<a href="{{ url_for('plans.company_plan') }}">{{ shell_ui.icon('receipt', 17) }}Your plan</a>{% endif %}{% endif %}
+              {% if can_manage_branding(role) %}<a href="{{ url_for('client.branding') }}">{{ shell_ui.icon('palette', 17) }}Branding</a>{% endif %}
             </div>
           </details>
           {% endif %}
@@ -141,6 +155,14 @@
           <div class="flash {{ category }}" role="status">{{ message }}</div>
         {% endfor %}
       {% endwith %}
+      {% if company and company.is_demo %}
+      {#- The staff-only demo workspace (app.demo_workspace): say so on every page. -#}
+      <div class="flash info demo-banner" role="note"><strong>Demo company.</strong> Made-up staff and payroll. Payslips are never sent.</div>
+      {% endif %}
+      {% if licence_notice and ep != 'plans.company_plan' %}
+      {% from "macros/plan.html" import notice as plan_notice %}
+      <div class="flash {{ 'danger' if licence_notice.urgent else 'warning' }}" role="note">{{ plan_notice(licence_notice, url_for('plans.company_plan')) }}</div>
+      {% endif %}
       {#- Whose data is this? Rendered once here for every client page rather
           than in each template, because that is exactly how four pages ended up
           with no tenant identity at all when the sidebar was removed. A page
@@ -156,6 +178,7 @@
   </div>
   <script src="{{ url_for('static', filename='vendor/htmx.min.js') }}" defer></script>
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='search.js') }}" defer></script>
   <script>
   (function () {
     // Mobile navigation drawer — same contract as the operator shell

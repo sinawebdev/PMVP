@@ -18,6 +18,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["SEED_DEMO_DATA"] = "true"
 os.environ["PERSISTENCE_REQUIRED"] = "false"
 
+from flask import g  # noqa: E402
 from openpyxl import Workbook  # noqa: E402
 
 from app import create_app, db  # noqa: E402
@@ -146,6 +147,95 @@ class ClientRunUploadTestCase(unittest.TestCase):
         ).first()
         self.assertIsNotNone(event)
         self.assertEqual(event.client_company_id, self.tenant_id)
+
+    # --- sign-off after the risk gate ----------------------------------------
+    def _past_new_client_window(self):
+        for month in ("January", "February"):
+            db.session.add(PayrollRun(month=month, year=2023, status="Draft",
+                                      client_company_id=self.tenant_id))
+        # The seeded run is closed, so the variance rules would compare against it.
+        for run in PayrollRun.query.filter_by(client_company_id=self.tenant_id):
+            run.status = "Draft"
+        db.session.commit()
+
+    def _client_uploads(self, month, year):
+        self._past_new_client_window()
+        self._login("admin@contoso.com")
+        self._upload(month=month, year=year)
+        self._confirm_latest()
+        run = PayrollRun.query.filter_by(
+            client_company_id=self.tenant_id, month=month, year=year
+        ).one()
+        # The test's app context outlives each request, so Flask-Login would keep
+        # serving the client user it cached on it.
+        g.pop("_login_user", None)
+        operator = self.app.test_client()
+        self._login("admin@payrolla.com", operator)
+        return run, operator
+
+    def test_accepted_run_can_be_found_and_approved(self):
+        run, operator = self._client_uploads("October", 2026)
+        self.assertEqual(run.status, AUTO_ACCEPTED)
+        self.assertIsNone(run.calculation_error)
+        approve = f"/payroll/runs/{run.id}/approve"
+
+        page = operator.get(f"/payroll/runs/{run.id}").get_data(as_text=True)
+        self.assertIn(approve, page)
+        queue = operator.get("/payroll/runs?status=needs_approval").get_data(as_text=True)
+        self.assertIn(approve, queue)
+
+        operator.post("/payroll/runs/bulk/approve", data={"run_ids": [run.id]})
+        db.session.refresh(run)
+        self.assertEqual(run.status, "Approved")
+
+    def test_run_with_no_tax_worked_out_is_held_and_says_why(self):
+        # The SSNIT notice on file covers 2026, so a 2027 run cannot be costed.
+        run, operator = self._client_uploads("January", 2027)
+        self.assertIn("SSNIT limits", run.calculation_error)
+        self.assertEqual(run.status, HELD)
+        approve = f"/payroll/runs/{run.id}/approve"
+        page = operator.get(f"/payroll/runs/{run.id}").get_data(as_text=True)
+        self.assertIn("Tax could not be worked out", page)
+        self.assertNotIn(approve, page)
+
+        # Released: approvable on its own page behind a warning, never from a list.
+        operator.post(f"/oversight/runs/{run.id}/release")
+        page = operator.get(f"/payroll/runs/{run.id}").get_data(as_text=True)
+        self.assertIn(approve, page)
+        self.assertIn("Approve the uploaded figures", page)
+        queue = operator.get("/payroll/runs?status=needs_approval").get_data(as_text=True)
+        self.assertNotIn(approve, queue)
+        operator.post("/payroll/runs/bulk/approve", data={"run_ids": [run.id]})
+        db.session.refresh(run)
+        self.assertEqual(run.status, "Pending Approval")
+
+        # Entering the 2027 limits and calculating clears it.
+        from datetime import date
+
+        from app.models import StatutoryRate
+
+        current = StatutoryRate.active_for(date(2026, 12, 1))
+        columns = {
+            c.name: getattr(current, c.name)
+            for c in StatutoryRate.__table__.columns
+            if c.name not in ("id", "created_at", "updated_at")
+        }
+        columns.update(effective_from=date(2027, 1, 1), ssnit_limits_year=2027)
+        db.session.add(StatutoryRate(**columns))
+        db.session.commit()
+        operator.post(f"/payroll/runs/{run.id}/calculate")
+        db.session.refresh(run)
+        self.assertIsNone(run.calculation_error)
+        self.assertGreater(run.total_paye, 0)
+
+    def test_failed_calculate_pay_is_remembered(self):
+        run, operator = self._client_uploads("January", 2027)
+        operator.post(f"/oversight/runs/{run.id}/release")
+        run.calculation_error = None
+        db.session.commit()
+        operator.post(f"/payroll/runs/{run.id}/calculate")
+        db.session.refresh(run)
+        self.assertIn("SSNIT limits", run.calculation_error)
 
     def test_non_excel_is_rejected(self):
         self._login("admin@contoso.com")

@@ -37,7 +37,7 @@ from app.models import (
     User,
 )
 
-from app.payroll_status import CLOSED_STATUSES, PENDING_STATUSES
+from app.payroll_status import APPROVABLE_STATUSES, CLOSED_STATUSES
 
 main_bp = Blueprint("main", __name__)
 
@@ -177,7 +177,6 @@ def dashboard():
         month=selected_month,
         year=selected_year,
     ).all()
-    pending_statuses = PENDING_STATUSES
     from app.analytics import MONTH_INDEX, totals_trend, up_to_period
 
     # Eager-load the two relationships every figure below walks. Without this,
@@ -213,7 +212,7 @@ def dashboard():
         year_query = year_query.filter(PayrollRun.client_company_id.in_(scope))
     known_years = {row[0] for row in year_query.distinct().all() if row[0]}
     known_years.update({now.year - 1, now.year, now.year + 1, selected_year})
-    pending_approvals = operator_query(PayrollRun).filter(PayrollRun.status.in_(pending_statuses)).count()
+    pending_approvals = operator_query(PayrollRun).filter(PayrollRun.status.in_(APPROVABLE_STATUSES)).count()
     warning_count = operator_query(PayrollItem).filter(PayrollItem.validation_status == "Warning").count()
 
     # Payslip delivery rate for the selected period: distinct workers whose payslip was
@@ -632,6 +631,10 @@ def client_form(client=None):
             from app.access_requests import mark_approved
 
             mark_approved(source, client)
+        if creating and client.bureau_id is None:
+            from app.licence_records import start_trial
+
+            start_trial(client, "enterprise", current_user.id)
         record_audit(
             "Client company onboarded" if creating else "Client company updated",
             client,
@@ -767,7 +770,7 @@ def client_detail(client_id):
             run.total_ssnit + run.total_ssnit_employer for run in current_runs
         ),
         pending_approvals=sum(
-            1 for run in client.payroll_runs if run.status in PENDING_STATUSES
+            1 for run in client.payroll_runs if run.status in APPROVABLE_STATUSES
         ),
         validation_warnings=sum(run.warning_count for run in client.payroll_runs),
     )
@@ -776,17 +779,18 @@ def client_detail(client_id):
 @main_bp.route("/search")
 @platform_required
 def search():
-    q = request.args.get("q", "").strip()
+    from app.page_search import find_pages, operator_records
+
+    q = request.args.get("q", "").strip()[:100]
+    pages = []
     clients = []
+    employees = []
     items = []
     if q:
         like = f"%{q}%"
-        clients = (
-            operator_query(ClientCompany).filter(ClientCompany.name.ilike(like))
-            .order_by(ClientCompany.name)
-            .limit(25)
-            .all()
-        )
+        # Pages first: "paye" or "upload" means a task, not a record.
+        pages = find_pages(q)
+        clients, employees = operator_records(q)
         items = (
             operator_query(PayrollItem).filter(
                 or_(
@@ -798,4 +802,16 @@ def search():
             .limit(50)
             .all()
         )
-    return render_template("search_results.html", q=q, clients=clients, items=items)
+    return render_template("search_results.html", q=q, pages=pages, clients=clients,
+                           employees=employees, items=items)
+
+
+@main_bp.route("/search/suggest")
+@platform_required
+def search_suggest():
+    """What the top-bar search box offers while typing (static/search.js)."""
+    from flask import jsonify
+
+    from app.page_search import suggestions
+
+    return jsonify(suggestions(request.args.get("q")))

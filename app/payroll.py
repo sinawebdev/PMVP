@@ -86,6 +86,7 @@ from app.payroll_status import (
     ACTION_MARK_PROCESSED,
     ACTION_REVIEW_HOLD,
     ACTION_SUBMIT,
+    APPROVABLE_STATUSES,
     APPROVED,
     DELETABLE_STATUSES,
     DRAFT,
@@ -594,6 +595,16 @@ RUNS_PER_PAGE = 50
 # the upload that produces one.
 
 
+@payroll_bp.route("/runs/template")
+@role_required(*PAYROLL_IMPORT_ROLES)
+def payroll_template():
+    """The standard-upload workbook, so whoever uploads knows the columns read."""
+    from app import payroll_template as template
+
+    return send_file(template.build_template(), download_name=template.TEMPLATE_FILENAME,
+                     as_attachment=True, mimetype=template.TEMPLATE_MIMETYPE)
+
+
 @payroll_bp.route("/runs/new", methods=["GET", "POST"])
 @role_required(*PAYROLL_IMPORT_ROLES)
 def new_run():
@@ -637,7 +648,7 @@ def _runs_context():
         selected_client = db.get_or_404(ClientCompany, client_id)
         query = query.filter(PayrollRun.client_company_id == selected_client.id)
     if status_filter == "needs_approval":
-        query = query.filter(PayrollRun.status.in_(PENDING_STATUSES))
+        query = query.filter(PayrollRun.status.in_(APPROVABLE_STATUSES))
     elif status_filter:
         query = query.filter(PayrollRun.status == status_filter)
     # Free-text filter. This used to hide rows in the browser, which silently
@@ -867,6 +878,11 @@ def confirm_multi_client_import(import_id, payload):
 
 
 def create_payroll_run_from_payload(payload, client, validation, import_mode):
+    from app.employee_audit import set_change_source
+
+    # A payroll upload creates workers it hasn't seen and overwrites the bank,
+    # MoMo and salary details of those it has; the audit rows say so.
+    set_change_source(f"payroll upload for {payload['month']} {payload['year']}")
     status_breakdown = payload.get("status_breakdown") or {}
     payroll_run = PayrollRun(
         month=payload["month"],
@@ -991,6 +1007,33 @@ def create_payroll_run_from_payload(payload, client, validation, import_mode):
     return payroll_run
 
 
+def _calculation_error_text(exc):
+    """Why a calculation failed, worded for the person who has to fix it.
+
+    A policy refusal or a missing rate version already says what to do, so its
+    own sentence is kept. Anything else is a fault: its exception text belongs in
+    the application log, not on a payroll clerk's screen. "|" separates the risk
+    gate's reasons, so it cannot appear inside one.
+    """
+    from app.payroll_calculations.deductions import DeductionPolicyError
+
+    cause = exc.__cause__ if isinstance(exc.__cause__, DeductionPolicyError) else exc
+    # Exactly LookupError, which is how a missing rate version is reported: its
+    # subclass KeyError is a fault, and carries a field name rather than a reason.
+    if cause.args and (isinstance(cause, DeductionPolicyError) or type(cause) is LookupError):
+        text = str(cause.args[0])
+    else:
+        text = "Check the run's figures, then use Calculate pay to try again."
+    return text.replace("|", "/")[:400]
+
+
+def _record_calculation_failure(payroll_run, exc):
+    """Discard a failed Calculate pay, then keep the reason on the run."""
+    db.session.rollback()
+    payroll_run.calculation_error = _calculation_error_text(exc)
+    db.session.commit()
+
+
 def auto_calculate_on_confirm(payroll_run):
     """Run the salaried statutory calculation on a freshly confirmed run.
 
@@ -1004,6 +1047,7 @@ def auto_calculate_on_confirm(payroll_run):
     try:
         statutory_rate = statutory_rate_for_run(payroll_run)
     except (LookupError, ValueError) as exc:
+        payroll_run.calculation_error = _calculation_error_text(exc)
         record_audit(
             "Payroll auto-calculation skipped",
             payroll_run,
@@ -1036,6 +1080,7 @@ def auto_calculate_on_confirm(payroll_run):
         current_app.logger.exception(
             "auto_calculate_on_confirm: calculation failed for run %s", payroll_run.id
         )
+        payroll_run.calculation_error = _calculation_error_text(exc)
         record_audit(
             "Payroll auto-calculation failed",
             payroll_run,
@@ -1054,6 +1099,7 @@ def auto_calculate_on_confirm(payroll_run):
         )
         return
 
+    payroll_run.calculation_error = None
     record_audit(
         "Payroll auto-calculated on import",
         payroll_run,
@@ -1335,8 +1381,18 @@ def _run_actions(run, role, distributed, recommended):
         add(ACTION_SUBMIT, "Submit for approval",
             url_for("payroll.submit_for_approval", run_id=run.id), "POST")
     if can_approve_run(role, run):
+        warning = {}
+        if run.calculation_error:
+            warning = {
+                "danger": True,
+                "confirm": "Tax could not be worked out for this run, so it shows the "
+                           f"uploaded figures. {run.calculation_error} "
+                           "Approve only if you have checked PAYE and SSNIT yourself.",
+                "confirm_title": "Approve the uploaded figures",
+                "confirm_ok": "Approve anyway",
+            }
         add(ACTION_APPROVE, "Approve payroll",
-            url_for("payroll.approve", run_id=run.id), "POST")
+            url_for("payroll.approve", run_id=run.id), "POST", **warning)
     if can_reject_run(role, run):
         add(None, "Reject payroll", url_for("payroll.reject", run_id=run.id), "POST",
             danger=True,
@@ -1440,6 +1496,7 @@ def calculate(run_id):
     try:
         statutory_rate = statutory_rate_for_run(payroll_run)
     except (LookupError, ValueError) as exc:
+        _record_calculation_failure(payroll_run, exc)
         flash(str(exc), "danger")
         return redirect(url_for("payroll.detail", run_id=run_id))
 
@@ -1463,7 +1520,7 @@ def calculate(run_id):
         try:
             results = calculator.calculate_run()
         except ValueError as exc:
-            db.session.rollback()
+            _record_calculation_failure(payroll_run, exc)
             flash(f"Calculation blocked: {exc}", "danger")
             return redirect(url_for("payroll.detail", run_id=run_id))
         missing = sorted(
@@ -1520,11 +1577,12 @@ def calculate(run_id):
             # Invariant violation (§8 hard-stop) or a row the calculator
             # rejected: keep the stored figures untouched and surface the
             # reason instead of a 500.
-            db.session.rollback()
+            _record_calculation_failure(payroll_run, exc)
             flash(f"Calculation blocked: {exc}", "danger")
             return redirect(url_for("payroll.detail", run_id=run_id))
         summary = f"Recalculated statutory pay for {len(payroll_run.items)} workers."
 
+    payroll_run.calculation_error = None
     db.session.flush()
     refresh_run_totals(payroll_run)
 
@@ -1874,6 +1932,13 @@ def _bulk_apply(run_ids, predicate, action, verb):
     return done, skipped
 
 
+def _can_quick_approve(role, run):
+    """Approvable from a list. A run showing uploaded figures because its tax
+    could not be worked out has to be approved on its own page, where the reason
+    is on screen."""
+    return can_approve_run(role, run) and not run.calculation_error
+
+
 def _bulk_redirect_target():
     """Send the operator back to the same filtered runs list they bulk-acted
     from, preserving the client/status filter carried as hidden form fields."""
@@ -1905,7 +1970,7 @@ def _flash_skipped(skipped, verb):
 @role_required(*APPROVAL_ROLES)
 def bulk_approve():
     done, skipped = _bulk_apply(
-        request.form.getlist("run_ids"), can_approve_run, _approve_run, "approve"
+        request.form.getlist("run_ids"), _can_quick_approve, _approve_run, "approve"
     )
     db.session.commit()
     if done:

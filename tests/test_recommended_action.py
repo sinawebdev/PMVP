@@ -30,6 +30,7 @@ from app.payroll_status import (
     REJECTED,
     SUBMITTED,
     recommended_action_for,
+    run_progress,
 )
 from app.permissions import APPROVAL_ROLES, can_approve_run
 
@@ -37,11 +38,12 @@ from app.permissions import APPROVAL_ROLES, can_approve_run
 class _Run:
     """Stand-in carrying only the columns the predicate reads."""
 
-    def __init__(self, status, workers=5, net=1000.0, risk_status=None):
+    def __init__(self, status, workers=5, net=1000.0, risk_status=None, calculation_error=None):
         self.status = status
         self.total_workers = workers
         self.total_net_pay = net
         self.risk_status = risk_status
+        self.calculation_error = calculation_error
 
 
 class RecommendedActionTests(unittest.TestCase):
@@ -107,6 +109,62 @@ class RecommendedActionTests(unittest.TestCase):
 
         params = inspect.signature(recommended_action_for).parameters
         self.assertNotIn("role", params)
+
+
+class RecommendedApproveIsPossibleTests(unittest.TestCase):
+    """The run page prints the recommendation and, separately, the buttons the
+    role may use. An accepted run once said "Approve" with no Approve button."""
+
+    STATUSES = (
+        DRAFT, SUBMITTED, HELD, AUTO_ACCEPTED, PENDING_APPROVAL, APPROVED, PROCESSED, REJECTED,
+    )
+
+    def test_approve_is_only_recommended_when_an_approver_can_do_it(self):
+        recommended = 0
+        for status in self.STATUSES:
+            for error in (None, "Confirm SSNIT limits."):
+                for risk_status in (None, "held", "accepted", "released"):
+                    run = _Run(status, risk_status=risk_status, calculation_error=error)
+                    action = recommended_action_for(run)
+                    if action is None or action["key"] != ACTION_APPROVE:
+                        continue
+                    recommended += 1
+                    for role in APPROVAL_ROLES:
+                        with self.subTest(status=status, error=error, role=role):
+                            self.assertTrue(can_approve_run(role, run))
+        self.assertGreater(recommended, 0)
+
+
+class UncalculatedRunTests(unittest.TestCase):
+    """A run whose tax could not be worked out still shows the uploaded figures."""
+
+    ERROR = "Confirm SSNIT limits for this payroll year."
+
+    def test_not_approvable_until_a_hold_is_released(self):
+        for status in (DRAFT, PENDING_APPROVAL, AUTO_ACCEPTED):
+            for risk_status in (None, "accepted", "held"):
+                with self.subTest(status=status, risk_status=risk_status):
+                    run = _Run(status, risk_status=risk_status, calculation_error=self.ERROR)
+                    self.assertFalse(can_approve_run("admin", run))
+        released = _Run(PENDING_APPROVAL, risk_status="released", calculation_error=self.ERROR)
+        self.assertTrue(can_approve_run("admin", released))
+
+    def test_the_progress_line_does_not_tick_calculated(self):
+        for status, state in ((DRAFT, "upcoming"), (HELD, "skipped"), (APPROVED, "skipped")):
+            for error in (None, self.ERROR):
+                with self.subTest(status=status, error=error):
+                    run = _Run(status, risk_status="held", calculation_error=error)
+                    steps = {s["key"]: s["state"] for s in run_progress(run)}
+                    if error:
+                        self.assertEqual(steps["calculated"], state)
+                    else:
+                        self.assertIn(steps["calculated"], ("done", "current"))
+
+    def test_the_next_step_is_to_calculate_not_approve(self):
+        for status in (DRAFT, PENDING_APPROVAL):
+            with self.subTest(status=status):
+                action = recommended_action_for(_Run(status, calculation_error=self.ERROR))
+                self.assertEqual(action["key"], ACTION_CALCULATE)
 
 
 class EmptyRunIsNotApprovableTests(unittest.TestCase):

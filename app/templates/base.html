@@ -29,8 +29,11 @@
     {% block head %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='glass.css', v='20261028') }}">
+    {# The seasonal look, in season only (app/season.py). Last, so it can hang
+       decoration on anything above without a page having to know. #}
+    {% if season %}<link rel="stylesheet" href="{{ url_for('static', filename='season-' ~ season ~ '.css', v='20261230') }}">{% endif %}
 </head>
-<body class="brand-shell-bg">
+<body class="brand-shell-bg{% if season %} season-{{ season }}{% endif %}">
 <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
 {% if current_user.is_authenticated %}
 {# The shared icon set (macros/ui.html) — inline SVG, the same glyph family the
@@ -81,8 +84,11 @@
         </nav>
 
         <div class="portal-utility">
-          <form class="portal-search" method="get" action="{{ url_for('main.search') }}" role="search">
-            <label class="sr-only" for="global-search">Search workers and clients</label>
+          {# data-suggest-url: static/search.js offers pages and records while
+             typing. Without JS this is still a plain GET to the results page. #}
+          <form class="portal-search" method="get" action="{{ url_for('main.search') }}" role="search"
+                data-suggest-url="{{ url_for('main.search_suggest') }}">
+            <label class="sr-only" for="global-search">Search pages, clients and workers</label>
             {{ shell_ui.icon('search', 16) }}
             <input id="global-search" type="search" name="q" placeholder="Search…" value="{{ request.args.get('q', '') if request.endpoint == 'main.search' else '' }}">
           </form>
@@ -112,6 +118,8 @@
             </summary>
             <div class="utility-pop">
               <p class="utility-pop-head">{{ user_display_name or 'Signed in' }}{% if current_bureau %}<span class="utility-pop-org">{{ current_bureau.name }} · payroll bureau</span>{% endif %}</p>
+              {% if current_bureau and can_manage_team(role) %}<a href="{{ url_for('team.bureau_team') }}">{{ shell_ui.icon('users', 17) }}Team</a>
+              {% if not config.IS_DESKTOP %}<a href="{{ url_for('plans.bureau_plan') }}">{{ shell_ui.icon('receipt', 17) }}Your plan</a>{% endif %}{% endif %}
               <a class="utility-pop-logout" href="{{ url_for('auth.logout') }}">{{ shell_ui.icon('logout', 17) }}Log out</a>
             </div>
           </details>
@@ -162,6 +170,14 @@
                 </noscript>
             {% endif %}
         {% endwith %}
+        {% if current_bureau and current_bureau.is_demo %}
+        {# The staff-only demo workspace (app.demo_workspace): say so on every page. #}
+        <div class="alert alert-info demo-banner" role="note"><strong>Demo workspace.</strong> Sample companies and made-up payroll. Payslips are never sent.</div>
+        {% endif %}
+        {% if licence_notice and request.endpoint != 'plans.bureau_plan' %}
+        {% from "macros/plan.html" import notice as plan_notice %}
+        <div class="alert alert-{{ 'danger' if licence_notice.urgent else 'warning' }}" role="note">{{ plan_notice(licence_notice, url_for('plans.bureau_plan')) }}</div>
+        {% endif %}
         <div class="content-enter">
             {% block content %}{% endblock %}
         </div>
@@ -173,6 +189,7 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script src="{{ url_for('static', filename='vendor/htmx.min.js') }}" defer></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+<script src="{{ url_for('static', filename='search.js') }}" defer></script>
 {# Animates every [data-mark-anim] on the page: the shell logo (once per visit),
    watermarks, and the landing's scroll mark. Does nothing on a page without one.
    Loaded here only, so no page can start a box twice. #}

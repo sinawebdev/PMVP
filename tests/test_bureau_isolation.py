@@ -36,7 +36,9 @@ PASSWORD = "bureau-pass-1"
 
 # Endpoints that are not on the operator plane at all.
 NOT_OPERATOR_PREFIXES = ("client.", "legal.", "payslip_link.", "distribution_webhooks.",
-                         "desktop_release.", "auth.")
+                         "desktop_release.", "auth.",
+                         "team.company_",  # the client portal's Team page (tenant plane)
+                         "plans.company_")  # and its plan page
 NOT_OPERATOR = {"static", "main.health", "main.robots_txt", "main.sitemap_xml", "main.favicon_ico",
                 "main.company_dashboard", "invites.accept", "access.submit"}
 # Operator endpoints deliberately kept from bureaus. Adding a route means
@@ -44,9 +46,15 @@ NOT_OPERATOR = {"static", "main.health", "main.robots_txt", "main.sitemap_xml", 
 PAYROLLA_ONLY = {
     "access.detail", "access.contacted", "access.decline",           # applications to use Payrolla
     "licences.ledger", "licences.issue_for_request", "licences.resend",  # Payrolla's desktop licences
+    "licences.extend",
+    "plans.licences", "plans.customer", "plans.new", "plans.edit",    # every customer's licence
+    "plans.add_payment", "plans.remove_payment", "plans.suspend", "plans.resume",
     "main.db_health", "main.db_health_json",                         # infrastructure
     "distribution.dashboard", "distribution.dashboard_fragment",     # worker health across every tenant
     "bureaus.approve_request", "bureaus.convert_company",            # creating bureaus is Payrolla's
+    "bureaus.approve_own_payroll",                                   # approving applications is Payrolla's
+    "demo.index", "demo.setup", "demo.refresh_workspace",            # the staff-only demo workspace
+    "demo.remove_workspace", "demo.resend",
 }
 
 

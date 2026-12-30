@@ -1,0 +1,150 @@
+/* The Christmas look (app/season.py): 1 December to 6 January, loaded last and
+   only then. Decoration only. It hangs things around the interface and restyles
+   nothing inside it: buttons, status colours and every figure keep their own
+   rules, and berry red appears only where it cannot be read as an error. The
+   logo wears a hat, laid over it; the artwork itself is untouched. Nothing here
+   takes a click or adds width to a page. */
+
+.season-christmas {
+  --season-berry: #8f1d33;
+  --season-gold: #f3cf73;
+  --season-lights: url("img/season-lights.svg");
+  --season-flake: url("img/season-flake.svg");
+  --season-hat: url("img/season-hat.svg");
+}
+
+/* --- A hat on the P --------------------------------------------------------- */
+/* Two drawings of the logo, one hat. The full lockup is one image 752 wide with
+   the P in its first 158; the portals draw the P by itself. Sizes are shares of
+   each box, so the hat fits at every size the logo is shown. */
+.season-christmas .season-hat { position: relative; display: inline-block; line-height: 0; }
+.season-christmas .season-hat::after,
+.season-christmas .anim-lockup .brand-mark-anim::after {
+  content: "";
+  position: absolute;
+  aspect-ratio: 100 / 78;
+  background: var(--season-hat) center / contain no-repeat;
+  pointer-events: none;
+}
+.season-christmas .season-hat::after { left: 8.2%; top: -34%; width: 13.4%; transform: rotate(14deg); }
+.season-christmas .anim-lockup .brand-mark-anim::after { left: 36%; top: -39%; width: 72%; transform: rotate(14deg); }
+
+/* --- A string of lights ---------------------------------------------------- */
+.season-christmas .portal-topbar::after,
+.season-christmas .site-header::after,
+.season-christmas .auth-page::before {
+  content: "";
+  position: absolute;
+  background: var(--season-lights) repeat-x center top;
+  pointer-events: none;
+}
+/* Signed in: small and still, hung from the bar's lower edge. */
+.season-christmas .portal-topbar::after {
+  top: calc(100% - 1px);
+  left: 26px;
+  right: 26px;
+  height: 20px;
+  background-size: 160px 20px;
+}
+.season-christmas .site-header::after {
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 30px;
+}
+.season-christmas .auth-page { position: relative; }
+.season-christmas .auth-page::before {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 22px;  /* clears the panels, which start 24px down */
+  background-size: 176px 22px;
+  z-index: 2;
+}
+
+/* --- The greeting ----------------------------------------------------------- */
+.season-christmas .season-band {
+  margin: 0;
+  padding: 10px 20px;
+  background: var(--season-berry);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+}
+.season-christmas .season-band span { color: var(--season-gold); }
+.season-christmas .season-greeting { color: var(--season-berry); font-weight: 700; }
+
+/* --- Snow ------------------------------------------------------------------- */
+.season-christmas .season-snow {
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(100%, 860px);
+  overflow: hidden;
+  pointer-events: none;
+  color: #3aa391;
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+.season-christmas .landing-mark-stage > .season-snow { z-index: -1; }
+.season-christmas .auth-story > .season-snow { height: 100%; z-index: 0; }
+.season-christmas .season-snow i {
+  position: absolute;
+  top: -28px;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  opacity: var(--fade);
+  background: currentColor;
+  -webkit-mask: var(--season-flake) center / contain no-repeat;
+  mask: var(--season-flake) center / contain no-repeat;
+  animation: season-fall var(--fall) linear var(--start) infinite;
+}
+.season-christmas .season-snow i:nth-child(1)  { --x: 3%;  --size: 16px; --fade: .42; --fall: 21s; --start: -2s; }
+.season-christmas .season-snow i:nth-child(2)  { --x: 11%; --size: 11px; --fade: .32; --fall: 27s; --start: -15s; }
+.season-christmas .season-snow i:nth-child(3)  { --x: 18%; --size: 22px; --fade: .28; --fall: 19s; --start: -9s; }
+.season-christmas .season-snow i:nth-child(4)  { --x: 26%; --size: 12px; --fade: .4;  --fall: 25s; --start: -21s; }
+.season-christmas .season-snow i:nth-child(5)  { --x: 33%; --size: 17px; --fade: .3;  --fall: 22s; --start: -5s; }
+.season-christmas .season-snow i:nth-child(6)  { --x: 41%; --size: 10px; --fade: .42; --fall: 29s; --start: -12s; }
+.season-christmas .season-snow i:nth-child(7)  { --x: 48%; --size: 20px; --fade: .34; --fall: 20s; --start: -17s; }
+.season-christmas .season-snow i:nth-child(8)  { --x: 55%; --size: 13px; --fade: .4;  --fall: 26s; --start: -3s; }
+.season-christmas .season-snow i:nth-child(9)  { --x: 62%; --size: 24px; --fade: .26; --fall: 18s; --start: -11s; }
+.season-christmas .season-snow i:nth-child(10) { --x: 70%; --size: 12px; --fade: .42; --fall: 28s; --start: -24s; }
+.season-christmas .season-snow i:nth-child(11) { --x: 77%; --size: 18px; --fade: .34; --fall: 21s; --start: -7s; }
+.season-christmas .season-snow i:nth-child(12) { --x: 84%; --size: 11px; --fade: .4;  --fall: 24s; --start: -19s; }
+.season-christmas .season-snow i:nth-child(13) { --x: 90%; --size: 21px; --fade: .28; --fall: 19s; --start: -14s; }
+.season-christmas .season-snow i:nth-child(14) { --x: 96%; --size: 14px; --fade: .42; --fall: 23s; --start: -1s; }
+
+@keyframes season-fall {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50%  { transform: translate3d(26px, 460px, 0) rotate(140deg); }
+  to   { transform: translate3d(-8px, 920px, 0) rotate(280deg); }
+}
+
+/* Still flakes, scattered instead of falling. */
+@media (prefers-reduced-motion: reduce) {
+  .season-christmas .season-snow i { animation: none; }
+  .season-christmas .season-snow i:nth-child(3n)     { top: 14%; }
+  .season-christmas .season-snow i:nth-child(3n + 1) { top: 46%; }
+  .season-christmas .season-snow i:nth-child(3n + 2) { top: 74%; }
+}
+
+/* The sign-in page's phone layout starts at the very top, under the lights. */
+@media (max-width: 800px) { .season-christmas .auth-mobile-brand { margin-top: 20px; } }
+
+@media (max-width: 640px) {
+  /* One column: the flakes fall behind the words, so fewer and fainter. */
+  .season-christmas .season-snow { opacity: .6; }
+  .season-christmas .season-snow i:nth-child(even) { display: none; }
+  .season-christmas .site-header::after { height: 22px; background-size: 176px 22px; }
+}
+
+@media print, (forced-colors: active) {
+  .season-christmas .portal-topbar::after,
+  .season-christmas .site-header::after,
+  .season-christmas .auth-page::before,
+  .season-christmas .season-hat::after,
+  .season-christmas .anim-lockup .brand-mark-anim::after,
+  .season-christmas .season-snow { display: none; }
+}
