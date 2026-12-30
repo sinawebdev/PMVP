@@ -335,10 +335,17 @@ def run_progress(run, distributed=False):
     columns (no extra query) and return :func:`lifecycle_steps`. ``distributed``
     is passed in — detail pages compute it with one query; list pages pass a
     precomputed membership test — so this stays N+1-free."""
-    calculated = (getattr(run, "total_workers", 0) or 0) > 0
+    failed = bool(getattr(run, "calculation_error", None))
+    calculated = (getattr(run, "total_workers", 0) or 0) > 0 and not failed
     # A released run keeps its Held step (it really did pass through the hold),
     # which is why this tests RISK_EVER_HELD rather than RISK_HELD alone.
     held = run.risk_status in RISK_EVER_HELD or run.status == HELD
-    return lifecycle_steps(
+    steps = lifecycle_steps(
         run.status, calculated=calculated, distributed=distributed, held=held
     )
+    # A run can be held or approved without its tax ever being worked out. Never
+    # tick that step on the strength of the later ones.
+    for step in steps:
+        if failed and step["key"] == "calculated" and step["state"] == "done":
+            step["state"] = "skipped"
+    return steps

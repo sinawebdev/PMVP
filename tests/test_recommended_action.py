@@ -30,6 +30,7 @@ from app.payroll_status import (
     REJECTED,
     SUBMITTED,
     recommended_action_for,
+    run_progress,
 )
 from app.permissions import APPROVAL_ROLES, can_approve_run
 
@@ -147,6 +148,17 @@ class UncalculatedRunTests(unittest.TestCase):
                     self.assertFalse(can_approve_run("admin", run))
         released = _Run(PENDING_APPROVAL, risk_status="released", calculation_error=self.ERROR)
         self.assertTrue(can_approve_run("admin", released))
+
+    def test_the_progress_line_does_not_tick_calculated(self):
+        for status, state in ((DRAFT, "upcoming"), (HELD, "skipped"), (APPROVED, "skipped")):
+            for error in (None, self.ERROR):
+                with self.subTest(status=status, error=error):
+                    run = _Run(status, risk_status="held", calculation_error=error)
+                    steps = {s["key"]: s["state"] for s in run_progress(run)}
+                    if error:
+                        self.assertEqual(steps["calculated"], state)
+                    else:
+                        self.assertIn(steps["calculated"], ("done", "current"))
 
     def test_the_next_step_is_to_calculate_not_approve(self):
         for status in (DRAFT, PENDING_APPROVAL):
