@@ -117,7 +117,8 @@ class IssueFromRequestTests(unittest.TestCase):
         message = sender.sent[0]
         self.assertEqual(message.recipient, "kofi@volta.test")
         self.assertIn("https://example.test/Payrolla-Desktop-Setup.exe", message.body_text)
-        self.assertIn("31 January 2027", message.body_text)
+        self.assertIn("31 March 2027", message.body_text)
+        self.assertNotIn("December", message.body_text + message.body_html)
         attachment = message.attachments[0]
         self.assertEqual(attachment.filename, f"{record.install_id}.license.json")
         document = json.loads(attachment.content)
@@ -134,6 +135,65 @@ class IssueFromRequestTests(unittest.TestCase):
         with mock.patch("app.desktop_licences.get_sender", return_value=sender):
             self.client.post(f"/clients/licences/{record.id}/resend")
         self.assertEqual(json.loads(sender.sent[0].attachments[0].content)["license_id"], record.license_id)
+
+    # --- extending a trial ---------------------------------------------------
+    def _issued_until(self, expiry):
+        self.app.config["TRIAL_LICENCE_EXPIRY"] = expiry
+        self._issue(self._request(), _Capture())
+        self.app.config["TRIAL_LICENCE_EXPIRY"] = "2999-03-31"
+        return DesktopLicence.query.one()
+
+    def _extend(self, record, sender=None):
+        sender = sender or _Capture()
+        with mock.patch("app.desktop_licences.get_sender", return_value=sender):
+            self.client.post(f"/clients/licences/{record.id}/extend")
+        return sender
+
+    def test_extending_keeps_the_installation_and_emails_the_new_file(self):
+        old = self._issued_until("2999-01-31")
+        self.assertIn(f"/clients/licences/{old.id}/extend",
+                      self.client.get("/clients/licences").get_data(as_text=True))
+        sender = self._extend(old)
+
+        new = DesktopLicence.query.filter(DesktopLicence.id != old.id).one()
+        self.assertEqual(new.install_id, old.install_id)  # same data folder
+        self.assertNotEqual(new.license_id, old.license_id)
+        self.assertEqual(new.expires_on, date(2999, 3, 31))
+        self.assertEqual((new.firm_name, new.max_employees, new.access_request_id),
+                         (old.firm_name, old.max_employees, old.access_request_id))
+
+        message = sender.sent[0]
+        self.assertIn("now runs until 31 March 2999", message.subject)
+        self.assertIn("stay exactly as they are", message.body_text)
+        document = json.loads(message.attachments[0].content)
+        self.assertEqual(document["install_id"], old.install_id)
+        self.assertTrue(licensing.verify(licensing.public_key_of(TEST_KEY), document))
+
+        # Resending the replacement sends the extension email, not the welcome one.
+        resent = _Capture()
+        with mock.patch("app.desktop_licences.get_sender", return_value=resent):
+            self.client.post(f"/clients/licences/{new.id}/resend")
+        self.assertEqual(resent.sent[0].subject, message.subject)
+
+    def test_a_licence_is_extended_once_and_only_the_newest(self):
+        old = self._issued_until("2999-01-31")
+        self._extend(old)
+        self.assertEqual(self._extend(old).sent, [])
+        new = DesktopLicence.query.filter(DesktopLicence.id != old.id).one()
+        self.assertEqual(self._extend(new).sent, [])  # already at the end date
+        self.assertEqual(DesktopLicence.query.count(), 2)
+        ledger = self.client.get("/clients/licences").get_data(as_text=True)
+        self.assertIn("Replaced", ledger)
+        self.assertNotIn("/extend", ledger)
+
+    def test_extending_needs_the_signing_key_and_a_staff_login(self):
+        old = self._issued_until("2999-01-31")
+        self.app.config["TRIAL_LICENCE_SIGNING_KEY"] = ""
+        self.assertEqual(self._extend(old).sent, [])
+        self.app.config["TRIAL_LICENCE_SIGNING_KEY"] = TEST_KEY
+        self.client.get("/logout")
+        self.assertEqual(self._extend(old).sent, [])
+        self.assertEqual(DesktopLicence.query.count(), 1)
 
     def test_failed_email_is_recorded_and_shown(self):
         entry = self._request()
