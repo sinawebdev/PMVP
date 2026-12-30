@@ -128,8 +128,13 @@ def calculate_waiting():
     if done:
         flash(f"Tax worked out for {len(done)} payroll run{'' if len(done) == 1 else 's'}.", "success")
     if failing:
-        flash(f"{len(failing)} still could not be worked out. Open {'it' if len(failing) == 1 else 'each one'} "
-              "to see why.", "warning")
+        # Named, because they leave the waiting list: what is wrong now is their own.
+        names = "; ".join(
+            f"{run.client_company.name if run.client_company else 'Payroll'}, {run.month} {run.year}"
+            for run in failing[:5]
+        ) + (f"; and {len(failing) - 5} more" if len(failing) > 5 else "")
+        flash(f"{len(failing)} still could not be worked out: {names}. "
+              f"Open {'it' if len(failing) == 1 else 'each one'} to see why.", "warning")
     if not done and not failing:
         flash("No payroll runs were waiting.", "info")
     return redirect(url_for("statutory.yearly"))

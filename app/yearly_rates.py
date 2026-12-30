@@ -22,6 +22,7 @@ from flask_login import current_user
 from app import db
 from app.audit import record_audit
 from app.models import PayrollRun, StatutoryRate, utc_now
+from app.payroll_calculations.deductions import LIMITS_NOT_CONFIRMED
 from app.payroll_status import DRAFT, HELD, PENDING_APPROVAL
 
 # SSNIT's notice for a year has come out in the January of that year, and the
@@ -177,15 +178,14 @@ def confirm(year, limits, source=""):
 
 
 def waiting_runs():
-    """Runs whose tax could not be worked out, in a year the rates now cover.
+    """Runs refused for want of the year's limits, in a year the rates now cover.
 
-    ``calculation_error`` is set by the same refusal the confirmation answers. A
-    run that fails for its own reasons, such as a salary outside the range, is
-    tried again too: harmless, and it may be the new limits that let it through.
+    A run that failed for its own reasons, such as a salary outside the range, is
+    not waiting for anything here: confirming the year would not put it right.
     """
     runs = (
         PayrollRun.query.filter(
-            PayrollRun.calculation_error.isnot(None),
+            PayrollRun.calculation_error.startswith(LIMITS_NOT_CONFIRMED),
             PayrollRun.status.in_((DRAFT, PENDING_APPROVAL, HELD)),
             db.or_(PayrollRun.upload_type.is_(None), PayrollRun.upload_type != "raw"),
         )
@@ -212,9 +212,10 @@ def _rate_for(run):
 def calculate_waiting():
     """Work out the tax on every waiting run. Returns ``(done, still_failing)``.
 
-    A held run goes back through the risk check on its real figures, so one that
-    was held only for its tax is accepted, and one with another reason stays held.
-    Each run commits by itself: one that still fails must not undo the others.
+    A held run goes back through the risk check, so one that was held only for its
+    tax is accepted, and one that stays held says why today, not that the limits
+    are missing. Each run commits by itself: one that still fails must not undo
+    the others.
     """
     from app.oversight import score
     from app.payroll import _calculation_error_text, recalculate_salaried_items, refresh_run_totals
@@ -236,15 +237,15 @@ def calculate_waiting():
                 f"Worked out for {run.total_workers} workers once the {run.year} SSNIT limits were "
                 f"confirmed. Statutory rates effective {rate.effective_from.isoformat()}.",
             )
-            if run.status == HELD:
-                score(run, when=datetime.now(timezone.utc))
-            db.session.commit()
+            db.session.flush()
             done.append(run)
         except Exception as exc:  # noqa: BLE001 - report it and carry on with the rest
             db.session.rollback()
             current_app.logger.exception("[yearly-rates] run %s could not be calculated", run_id)
             run = db.session.get(PayrollRun, run_id)
             run.calculation_error = _calculation_error_text(exc)
-            db.session.commit()
             failing.append(run)
+        if run.status == HELD:
+            score(run, when=datetime.now(timezone.utc))
+        db.session.commit()
     return done, failing

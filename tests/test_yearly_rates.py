@@ -24,6 +24,7 @@ from app.models import (  # noqa: E402
     StatutoryRate,
     User,
 )
+from app.payroll import _calculation_error_text, recalculate_salaried_items  # noqa: E402
 from app.payroll_status import APPROVED, AUTO_ACCEPTED, DRAFT, HELD, PENDING_APPROVAL  # noqa: E402
 
 ERROR = "Confirm SSNIT limits for this payroll year."
@@ -258,16 +259,36 @@ class WaitingRunsTests(YearlyRatesTestCase):
         self.assertIn("always reviewed", run.risk_reasons)
         self.assertNotIn("Tax could not be worked out", run.risk_reasons)
 
+    def test_only_runs_stopped_by_the_year_are_waiting(self):
+        """Told apart by the calculator's own refusal, so take it from there."""
+        stopped, other = self._run(), self._run(month="October", year=2026, basic=100.0)
+        for run in (stopped, other):
+            with self.assertRaises(Exception) as refused:
+                recalculate_salaried_items(run, StatutoryRate.active_for(date(run.year, 10, 1)))
+            run.calculation_error = _calculation_error_text(refused.exception)
+        db.session.commit()
+        self.assertIn("covers 2026", stopped.calculation_error)
+        self.assertIn("outside the verified", other.calculation_error)
+
+        staff = self._staff()
+        staff.post("/statutory-rates/yearly", data=SAME)
+        self.assertEqual([run.id for run in yearly_rates.waiting_runs()], [stopped.id])
+
     def test_one_that_still_fails_does_not_stop_the_others(self):
         self._settled_client()
         low, good = self._run(basic=100.0), self._run(month="February")
         released = self._run(month="March", status=PENDING_APPROVAL)
         staff = self._staff()
         staff.post("/statutory-rates/yearly", data=SAME)
-        staff.post("/statutory-rates/yearly/calculate-waiting")
+        page = staff.post("/statutory-rates/yearly/calculate-waiting", follow_redirects=True).get_data(as_text=True)
+        self.assertIn("1 still could not be worked out: Contoso Ltd, January 2027.", page)
         for run in (low, good, released):
             db.session.refresh(run)
         self.assertIn("outside the verified", low.calculation_error)
+        # Held for what is wrong now, not for limits that are already confirmed.
+        self.assertIn("outside the verified", low.risk_reasons)
+        self.assertNotIn("Confirm SSNIT limits", low.risk_reasons)
+        self.assertEqual(yearly_rates.waiting_runs(), [])
         self.assertEqual((low.status, low.total_net_pay), (HELD, 100.0))
         self.assertIsNone(good.calculation_error)
         self.assertEqual((released.status, released.calculation_error), (PENDING_APPROVAL, None))
