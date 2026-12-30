@@ -373,11 +373,12 @@ def create_app():
     # Desktop trial licences (app.desktop_licences). The key is the dedicated
     # server trial key, never the master key; without it the feature is off.
     app.config["TRIAL_LICENCE_SIGNING_KEY"] = (os.getenv("TRIAL_LICENCE_SIGNING_KEY") or "").strip()
-    app.config["TRIAL_LICENCE_EXPIRY"] = os.getenv("TRIAL_LICENCE_EXPIRY", "2027-01-31")
+    app.config["TRIAL_LICENCE_EXPIRY"] = os.getenv("TRIAL_LICENCE_EXPIRY", "2027-03-31")
     app.config["TRIAL_MAX_EMPLOYEES"] = int(os.getenv("TRIAL_MAX_EMPLOYEES", "500"))
-    # The offer as advertised. Deliberately earlier than TRIAL_LICENCE_EXPIRY:
-    # the extra month lets a firm finish December payroll in early January.
-    app.config["TRIAL_OFFER_ENDS"] = os.getenv("TRIAL_OFFER_ENDS", "2026-12-31")
+    # The offer as advertised. Both dates moved to 31 March 2027 on 2026-12-30
+    # (from 31 December and 31 January), so firms on the trial keep working
+    # while paid licences are being built.
+    app.config["TRIAL_OFFER_ENDS"] = os.getenv("TRIAL_OFFER_ENDS", "2027-03-31")
     # Sign-in hints on the login page. Only meaningful where the demo roster was
     # actually seeded, and hard-off in production — a real deployment must never
     # advertise accounts, seeded or not.
