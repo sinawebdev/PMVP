@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "macros/ui.html" as ui %}
+{% import "macros/breadcrumbs.html" as bc %}
+{% block title %}Licences · {{ app_name }}{% endblock %}
+{% block page_title %}Licences{% endblock %}
+{% block breadcrumbs %}
+{{ bc.trail([
+    ("Dashboard", url_for('main.dashboard')),
+    ("Client Companies", url_for('main.clients')),
+    ("Licences", None),
+]) }}
+{% endblock %}
+{% block page_actions %}
+{% if config.TRIAL_LICENCE_SIGNING_KEY %}<a class="btn btn-outline-light btn-sm" href="{{ url_for('licences.ledger') }}"><i class="bi bi-key"></i>Desktop licence files</a>{% endif %}
+{% endblock %}
+{% block content %}
+{# Every customer, whether or not they hold a licence, so one that was never
+   given one cannot go unnoticed (app.licence_records.all_customers). Sorted by
+   how soon it needs someone, then by name. #}
+<section class="panel">
+    <p class="mini-note mb-2"><i class="bi bi-info-circle"></i> Customers who need attention come first. A payroll bureau's licence covers every company it runs. Nothing is blocked when a licence ends yet.</p>
+    {% set columns = [
+         {"label": "Customer"},
+         {"label": "Plan"},
+         {"label": "Status"},
+         {"label": "Ends"},
+         {"label": "Active staff", "align": "num"},
+         {"label": "Owed", "align": "num"},
+         {"label": "Actions", "align": "num"},
+       ] %}
+    {% call ui.data_table(columns, page=page, caption="Customer licences",
+                          empty_title="No customers yet",
+                          empty_detail="Companies and payroll bureaus appear here once they are set up.",
+                          table_id="customer-licences") %}
+      {% for row in page.items %}
+      {% set now = row.standing %}
+        <tr>
+            <td><a href="{{ url_for('plans.customer', key=row.customer.key) }}">{{ row.customer.name }}</a>{% if row.customer.is_bureau %} <span class="dt-muted">Bureau</span>{% endif %}</td>
+            <td>{{ plan_name(now.licence.plan) if now.licence else "—" }}</td>
+            <td><span class="badge text-bg-{{ now.tone }}">{{ now.label }}</span></td>
+            <td>{% if now.ends_on %}{{ now.ends_on.strftime('%d %b %Y') }}{% else %}—{% endif %}</td>
+            <td class="num">{{ "{:,}".format(row.employees) }}{% if now.licence %} of {{ "{:,}".format(now.licence.employee_limit) }}{% endif %}{% if row.over_limit %} <span class="badge text-bg-warning">Over</span>{% endif %}</td>
+            <td class="num">{% if now.licence and now.licence.balance and now.licence.balance > 0 %}{{ now.licence.balance|cedis }}{% else %}—{% endif %}</td>
+            <td class="num"><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('plans.customer', key=row.customer.key) }}">Open</a></td>
+        </tr>
+      {% endfor %}
+    {% endcall %}
+</section>
+{% endblock %}

@@ -72,6 +72,7 @@ BUREAU_ENDPOINTS = frozenset({
     "statutory.index", "statutory.new", "statutory.copy", "statutory.edit",
     # The bureau's own staff list (app.team). Teammate ids go through
     # OWNERSHIP_RESOLVERS["member_id"], which accepts only this bureau's logins.
+    "plans.bureau_plan",  # its own licence, taken from the login, never an id
     "team.bureau_team", "team.bureau_invite", "team.bureau_resend",
     "team.bureau_change_role", "team.bureau_remove", "team.bureau_restore",
 })

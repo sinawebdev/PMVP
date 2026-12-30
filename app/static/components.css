@@ -1420,3 +1420,8 @@
 @media (max-width: 720px) {
     .portal-search { display: none; }
 }
+
+/* A link inside a sentence. The tenant portal has no Bootstrap, so a bare <a>
+   there is the browser's blue. On a tinted notice it takes the notice's ink. */
+.text-link { color: var(--brand-dark); font-weight: 600; text-underline-offset: 2px; }
+.flash .text-link, .alert .text-link { color: inherit; }

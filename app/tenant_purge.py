@@ -18,6 +18,7 @@ from sqlalchemy import or_
 
 from app import db
 from app.distribution.links import PayslipLink
+from app.licence_records import Licence, LicencePayment
 from app.models import (
     AccessRequest,
     AuditTrail,
@@ -89,6 +90,8 @@ def release_user_references(user_ids, replacement_user_id=None):
         (AuditTrail, ("user_id",)),
         (AccessRequest, ("reviewed_by_id",)),
         (DesktopLicence, ("issued_by_id",)),
+        (Licence, ("created_by_id",)),
+        (LicencePayment, ("recorded_by_id",)),
     ]
     for model, names in columns:
         for name in names:
@@ -205,6 +208,10 @@ def purge_client_company(company, replacement_user_id=None, drop_company=True, k
             _bulk_delete(User, User.id.in_(user_ids))
 
     if drop_company:
+        licence_ids = _ids(db.session.query(Licence.id).filter_by(client_company_id=cid))
+        if licence_ids:
+            _bulk_delete(LicencePayment, LicencePayment.licence_id.in_(licence_ids))
+            _bulk_delete(Licence, Licence.id.in_(licence_ids))
         # An access request that created the company keeps its history, not its link.
         AccessRequest.query.filter(AccessRequest.client_company_id == cid).update(
             {AccessRequest.client_company_id: None}, synchronize_session=False
