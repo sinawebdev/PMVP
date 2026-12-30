@@ -1,15 +1,33 @@
 /* The Christmas look (app/season.py): 1 December to 6 January, loaded last and
    only then. Decoration only. It hangs things around the interface and restyles
-   nothing inside it: buttons, status colours, the logo and every figure keep
-   their own rules, and berry red appears only where it cannot be read as an
-   error. Nothing here takes a click or adds width to a page. */
+   nothing inside it: buttons, status colours and every figure keep their own
+   rules, and berry red appears only where it cannot be read as an error. The
+   logo wears a hat, laid over it; the artwork itself is untouched. Nothing here
+   takes a click or adds width to a page. */
 
 .season-christmas {
   --season-berry: #8f1d33;
   --season-gold: #f3cf73;
   --season-lights: url("img/season-lights.svg");
   --season-flake: url("img/season-flake.svg");
+  --season-hat: url("img/season-hat.svg");
 }
+
+/* --- A hat on the P --------------------------------------------------------- */
+/* Two drawings of the logo, one hat. The full lockup is one image 752 wide with
+   the P in its first 158; the portals draw the P by itself. Sizes are shares of
+   each box, so the hat fits at every size the logo is shown. */
+.season-christmas .season-hat { position: relative; display: inline-block; line-height: 0; }
+.season-christmas .season-hat::after,
+.season-christmas .anim-lockup .brand-mark-anim::after {
+  content: "";
+  position: absolute;
+  aspect-ratio: 100 / 78;
+  background: var(--season-hat) center / contain no-repeat;
+  pointer-events: none;
+}
+.season-christmas .season-hat::after { left: 8.2%; top: -34%; width: 13.4%; transform: rotate(14deg); }
+.season-christmas .anim-lockup .brand-mark-anim::after { left: 36%; top: -39%; width: 72%; transform: rotate(14deg); }
 
 /* --- A string of lights ---------------------------------------------------- */
 .season-christmas .portal-topbar::after,
@@ -112,6 +130,9 @@
   .season-christmas .season-snow i:nth-child(3n + 2) { top: 74%; }
 }
 
+/* The sign-in page's phone layout starts at the very top, under the lights. */
+@media (max-width: 800px) { .season-christmas .auth-mobile-brand { margin-top: 20px; } }
+
 @media (max-width: 640px) {
   /* One column: the flakes fall behind the words, so fewer and fainter. */
   .season-christmas .season-snow { opacity: .6; }
@@ -123,5 +144,7 @@
   .season-christmas .portal-topbar::after,
   .season-christmas .site-header::after,
   .season-christmas .auth-page::before,
+  .season-christmas .season-hat::after,
+  .season-christmas .anim-lockup .brand-mark-anim::after,
   .season-christmas .season-snow { display: none; }
 }

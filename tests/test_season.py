@@ -72,6 +72,14 @@ class SeasonPagesTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertNotRegex(self._get(path, email), r"season-|Afehyia")
 
+    def test_the_logo_wears_its_hat_without_being_redrawn(self):
+        for path in ("/", "/login", "/privacy"):
+            with self.subTest(path=path):
+                html = self._get(path)
+                self.assertRegex(html, r'<span class="season-hat"><img class="payrolla-lockup" src="[^"]*img/payrolla-logo\.svg"')
+        # The portals draw the P on its own; the stylesheet hangs the hat on that.
+        self.assertIn("brand-mark-anim", self._get("/dashboard", "admin@payrolla.com"))
+
     def test_error_pages_stay_plain(self):
         for email in (None, "admin@payrolla.com", "admin@contoso.com"):
             with self.subTest(email=email):
@@ -112,10 +120,12 @@ class SeasonStylesheetTests(unittest.TestCase):
                 self.assertTrue(selector.startswith(".season-christmas"))
 
     def test_it_names_no_control_or_status_and_yields_to_reduced_motion(self):
-        self.assertNotRegex(self.css, r"\.btn|\.lp-btn|\.badge|\.alert|\.brand-mark|payrolla-lockup|table|input")
+        self.assertNotRegex(self.css, r"\.btn|\.lp-btn|\.badge|\.alert|payrolla-lockup|table|input")
+        # The hat hangs on the logo; no rule may restyle the logo itself.
+        self.assertNotRegex(self.css, r"\.brand-mark-anim(?!::after)")
         self.assertIn("prefers-reduced-motion: reduce", self.css)
         self.assertRegex(self.css, r"@media print")
-        self.assertEqual(self.css.count("pointer-events: none"), 2)  # the lights, the snow
+        self.assertEqual(self.css.count("pointer-events: none"), 3)  # the lights, the hat, the snow
 
     def test_artwork_exists(self):
         for name in re.findall(r'url\("([^"]+)"\)', self.css):
