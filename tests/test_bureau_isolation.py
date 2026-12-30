@@ -45,6 +45,7 @@ NOT_OPERATOR = {"static", "main.health", "main.robots_txt", "main.sitemap_xml", 
 PAYROLLA_ONLY = {
     "access.detail", "access.contacted", "access.decline",           # applications to use Payrolla
     "licences.ledger", "licences.issue_for_request", "licences.resend",  # Payrolla's desktop licences
+    "licences.extend",
     "main.db_health", "main.db_health_json",                         # infrastructure
     "distribution.dashboard", "distribution.dashboard_fragment",     # worker health across every tenant
     "bureaus.approve_request", "bureaus.convert_company",            # creating bureaus is Payrolla's

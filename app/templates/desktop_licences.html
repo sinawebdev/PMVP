@@ -35,17 +35,28 @@
             <td>{{ licence.issued_at.strftime('%d %b %Y') }}</td>
             <td>{% if licence.access_request %}<a href="{{ url_for('access.detail', request_id=licence.access_request_id) }}">{{ licence.firm_name }}</a>{% else %}{{ licence.firm_name }}{% endif %}</td>
             <td><span class="dt-code">{{ licence.license_id }}</span> <span class="dt-muted">{{ licence.plan }}</span></td>
-            <td>{{ licence.expires_on.strftime('%d %b %Y') }}{% if licence.expires_on < today %} <span class="badge text-bg-secondary">Expired</span>{% endif %}</td>
+            <td>{{ licence.expires_on.strftime('%d %b %Y') }}{% if licence.expires_on < today %} <span class="badge text-bg-secondary">Expired</span>{% endif %}{% if licence.id not in newest %} <span class="badge text-bg-secondary">Replaced</span>{% endif %}</td>
             <td>{{ licence.recipient }}</td>
             <td>
                 {% if licence.emailed_at %}<span class="badge text-bg-success">Sent {{ licence.emailed_at.strftime('%d %b') }}</span>
                 {% else %}<span class="badge text-bg-warning" title="{{ licence.email_error or '' }}">Not sent</span>{% endif %}
             </td>
             <td class="num">
-                <form method="post" action="{{ url_for('licences.resend', licence_id=licence.id) }}">
+                {% if licence.id in newest %}
+                {% if enabled and licence.expires_on < trial_ends and trial_ends > today %}
+                {% set ends = trial_ends.strftime('%d %b %Y') %}
+                <form method="post" class="d-inline-block" action="{{ url_for('licences.extend', licence_id=licence.id) }}"
+                      data-confirm="Extend {{ licence.firm_name }} to {{ ends }}? The new licence is emailed to {{ licence.recipient }} straight away."
+                      data-confirm-title="Extend this trial" data-confirm-ok="Extend and email">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="btn btn-outline-primary btn-sm" type="submit"><i class="bi bi-calendar-plus"></i>Extend to {{ ends }}</button>
+                </form>
+                {% endif %}
+                <form method="post" class="d-inline-block" action="{{ url_for('licences.resend', licence_id=licence.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button class="btn btn-outline-secondary btn-sm" type="submit"><i class="bi bi-envelope"></i>Resend</button>
                 </form>
+                {% endif %}
             </td>
         </tr>
       {% endfor %}

@@ -15,6 +15,7 @@ from html import escape
 
 from flask import Blueprint, current_app, flash, redirect, render_template, url_for
 from flask_login import current_user
+from sqlalchemy import func
 
 from app import db
 from app.audit import record_audit
@@ -62,6 +63,9 @@ def licence_message(record, contact_name):
     expires = long_date(record.expires_on)
     offer_date = trial_offer_ends()
     offer = long_date(offer_date) if offer_date else "the end of the year"
+    terms = f"The trial is free until {offer}."
+    if offer != expires:
+        terms += f" The licence runs to {expires}, so you can finish your last month's payroll."
     step_one = (f"Download Payrolla Desktop for Windows: {download}" if download
                 else "Reply to this email and we'll send you the installer.")
     steps = [
@@ -79,8 +83,7 @@ def licence_message(record, contact_name):
         + "".join(f"{n}. {s}\n" for n, s in enumerate(steps, 1))
         + f"\n{fresh}\n\n"
         "Keep the licence file safe: you will need it again if you reinstall.\n\n"
-        f"The trial is free until {offer}. The licence runs to {expires} so you can finish "
-        "December payroll. Reply to this email with any question.\n\n"
+        f"{terms} Reply to this email with any question.\n\n"
         "The Payrolla team\nSinaforte Technologies\n"
     )
     link = (f'<a href="{escape(download)}">Download Payrolla Desktop for Windows</a>'
@@ -94,9 +97,7 @@ def licence_message(record, contact_name):
         "<ol>" + "".join(f"<li>{s}</li>" for s in html_steps) + "</ol>"
         f"<p>{escape(fresh)}</p>"
         "<p>Keep the licence file safe: you will need it again if you reinstall.</p>"
-        f"<p>The trial is free until {escape(offer)}. The licence runs to "
-        f"{escape(expires)} so you can finish December payroll. Reply to this email with "
-        "any question.</p>"
+        f"<p>{escape(terms)} Reply to this email with any question.</p>"
         "<p>The Payrolla team<br>Sinaforte Technologies</p>"
     )
     return OutboundMessage(
@@ -110,9 +111,60 @@ def licence_message(record, contact_name):
     )
 
 
+def extension_message(record, contact_name):
+    """The email for a firm that is already using the desktop app.
+
+    It says when to use the file: the app only asks for a licence once the old
+    one has ended, so someone looking for the Activate screen today would not
+    find it.
+    """
+    expires = long_date(record.expires_on)
+    steps = [
+        "Save the attached file somewhere safe. Nothing changes today.",
+        "When your current licence ends, Payrolla will open on the Activate screen.",
+        f"Choose the attached file, {record.filename}, and select Activate Payrolla.",
+    ]
+    stays = "Your companies, staff and past payroll stay exactly as they are."
+    text = (
+        f"Hello {contact_name},\n\n"
+        f"We've extended {record.firm_name}'s free trial of Payrolla Desktop. It now runs until "
+        f"{expires}, and your new licence is attached ({record.filename}).\n\n"
+        + "".join(f"{n}. {s}\n" for n, s in enumerate(steps, 1))
+        + f"\n{stays} Reply to this email with any question.\n\n"
+        "The Payrolla team\nSinaforte Technologies\n"
+    )
+    html = (
+        f"<p>Hello {escape(contact_name)},</p>"
+        f"<p>We've extended {escape(record.firm_name)}'s free trial of Payrolla Desktop. It now "
+        f"runs until <strong>{escape(expires)}</strong>, and your new licence is attached "
+        f"(<code>{escape(record.filename)}</code>).</p>"
+        "<ol>" + "".join(f"<li>{escape(s)}</li>" for s in steps) + "</ol>"
+        f"<p>{escape(stays)} Reply to this email with any question.</p>"
+        "<p>The Payrolla team<br>Sinaforte Technologies</p>"
+    )
+    return OutboundMessage(
+        channel="email",
+        recipient=record.recipient,
+        subject=f"Your Payrolla Desktop trial now runs until {expires}",
+        body_text=text,
+        body_html=html,
+        attachments=[Attachment(record.filename, record.document.encode("utf8"),
+                                "application/json")],
+    )
+
+
+def _is_extension(record):
+    """Whether this licence followed an earlier one for the same installation."""
+    return db.session.query(
+        DesktopLicence.query.filter(DesktopLicence.install_id == record.install_id,
+                                    DesktopLicence.id < record.id).exists()
+    ).scalar()
+
+
 def deliver(record, contact_name):
     """Email ``record`` and note the outcome on it. Caller commits."""
-    result = get_sender("email").send(licence_message(record, contact_name))
+    message = extension_message if _is_extension(record) else licence_message
+    result = get_sender("email").send(message(record, contact_name))
     if result.ok:
         record.emailed_at = datetime.now(timezone.utc)
         record.email_error = None
@@ -124,6 +176,26 @@ def deliver(record, contact_name):
 def _contact_name(record):
     entry = record.access_request
     return entry.contact_name if entry is not None else record.firm_name
+
+
+def _record_for(document, *, recipient, access_request_id):
+    """The ledger row for a signed licence document. Caller adds and commits."""
+    return DesktopLicence(
+        license_id=document["license_id"], install_id=document["install_id"],
+        firm_name=document["firm_name"], plan=document["plan"],
+        expires_on=date.fromisoformat(document["license_expiry"]),
+        max_employees=document["max_employees"],
+        document=json.dumps(document, indent=2) + "\n",
+        recipient=recipient, access_request_id=access_request_id, issued_by_id=current_user.id,
+    )
+
+
+def _newest_licence_ids(install_ids):
+    """The id of each installation's current licence: the last one issued."""
+    rows = (db.session.query(func.max(DesktopLicence.id))
+            .filter(DesktopLicence.install_id.in_(set(install_ids)))
+            .group_by(DesktopLicence.install_id))
+    return {row[0] for row in rows}
 
 
 def _flash_result(result, record):
@@ -147,7 +219,7 @@ def issue_for_request(request_id):
     if not wants_desktop(entry) or entry.status == ACCESS_DECLINED:
         flash("This request did not ask for the desktop app.", "info")
         return back
-    existing = entry.licences.first()
+    existing = entry.licences.order_by(DesktopLicence.id.desc()).first()
     if existing is not None:
         flash(f"{entry.company_name} already has licence {existing.license_id}. Use Resend.", "info")
         return back
@@ -161,14 +233,7 @@ def issue_for_request(request_id):
         flash(f"The licence could not be issued: {exc}", "danger")
         return back
 
-    record = DesktopLicence(
-        license_id=document["license_id"], install_id=document["install_id"],
-        firm_name=document["firm_name"], plan=document["plan"],
-        expires_on=date.fromisoformat(document["license_expiry"]),
-        max_employees=document["max_employees"],
-        document=json.dumps(document, indent=2) + "\n",
-        recipient=entry.email, access_request_id=entry.id, issued_by_id=current_user.id,
-    )
+    record = _record_for(document, recipient=entry.email, access_request_id=entry.id)
     db.session.add(record)
     # A desktop-only request is fully answered by its licence. "Both" still
     # needs its web company, so it stays open for the web approval.
@@ -199,9 +264,53 @@ def resend(licence_id):
     return redirect(url_for("licences.ledger"))
 
 
+@licences_bp.route("/clients/licences/<int:licence_id>/extend", methods=["POST"])
+@role_required(*CLIENT_MANAGEMENT_ROLES)
+def extend(licence_id):
+    """Sign a new licence for the same installation, to the current trial end date.
+
+    The old licence is not cancelled; it simply ends sooner. Both rows stay in
+    the ledger, so what a firm was sent and when remains on record.
+    """
+    old = db.get_or_404(DesktopLicence, licence_id)
+    back = redirect(url_for("licences.ledger"))
+    if not licences_enabled():
+        flash("Trial licences are not set up on this server (TRIAL_LICENCE_SIGNING_KEY).", "warning")
+        return back
+    if old.id not in _newest_licence_ids([old.install_id]):
+        flash(f"{old.firm_name} already has a newer licence. Extend or resend that one.", "info")
+        return back
+    if old.expires_on >= trial_expiry():
+        flash(f"{old.firm_name}'s licence already runs to {long_date(old.expires_on)}.", "info")
+        return back
+
+    try:
+        document = issue_trial(current_app.config["TRIAL_LICENCE_SIGNING_KEY"], old.firm_name,
+                               trial_expiry(), old.max_employees, install_id=old.install_id)
+    except (LicenseError, ValueError) as exc:
+        current_app.logger.warning("[licence] could not extend licence %s: %s", old.id, exc)
+        flash(f"The licence could not be extended: {exc}", "danger")
+        return back
+
+    record = _record_for(document, recipient=old.recipient,
+                         access_request_id=old.access_request_id)
+    db.session.add(record)
+    db.session.flush()
+    result = deliver(record, _contact_name(record))
+    record_audit("Desktop trial licence extended", record.access_request or record,
+                 f"{record.license_id} replaces {old.license_id} for {record.firm_name}, "
+                 f"{old.expires_on} to {record.expires_on}, emailed to {record.recipient}: "
+                 f"{'sent' if result.ok else record.email_error}.")
+    db.session.commit()
+    _flash_result(result, record)
+    return back
+
+
 @licences_bp.route("/clients/licences")
 @role_required(*CLIENT_MANAGEMENT_ROLES)
 def ledger():
-    page = paginate(DesktopLicence.query.order_by(DesktopLicence.issued_at.desc()))
+    page = paginate(DesktopLicence.query.order_by(DesktopLicence.issued_at.desc(),
+                                                  DesktopLicence.id.desc()))
     return render_template("desktop_licences.html", page=page, enabled=licences_enabled(),
-                           today=date.today())
+                           today=date.today(), trial_ends=trial_expiry(),
+                           newest=_newest_licence_ids([row.install_id for row in page.items]))
