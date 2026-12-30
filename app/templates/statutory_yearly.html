@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% import "macros/breadcrumbs.html" as bc %}
+{% block title %}Yearly SSNIT limits · {{ app_name }}{% endblock %}
+{% block page_title %}{{ "SSNIT limits for %d"|format(year) if year else "Yearly SSNIT limits" }}{% endblock %}
+{% block breadcrumbs %}
+{{ bc.trail([
+    ("Dashboard", url_for('main.dashboard')),
+    ("Statutory Rates", url_for('statutory.index')),
+    ("Yearly SSNIT limits", None),
+]) }}
+{% endblock %}
+{% macro problem(name) %}{% if errors[name] %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% block content %}
+{% if waiting %}
+<section class="panel action-required" aria-labelledby="waiting-heading">
+    <div class="panel-header">
+        <h2 id="waiting-heading"><i class="bi bi-hourglass-split"></i>Waiting for {{ 'its' if waiting | length == 1 else 'their' }} tax</h2>
+        <span class="badge text-bg-warning">{{ waiting | length }}</span>
+    </div>
+    <p>{{ 'This run was' if waiting | length == 1 else 'These runs were' }} uploaded before the limits were in. Working out the tax updates PAYE, SSNIT and net pay, then checks {{ 'the run' if waiting | length == 1 else 'each run' }} for risk as usual. Nothing is approved or sent.</p>
+    <ul>
+        {% for run in waiting[:20] %}<li><a href="{{ url_for('payroll.detail', run_id=run.id) }}">{{ run.client_company.name if run.client_company else "Payroll" }}, {{ run.month }} {{ run.year }}</a></li>{% endfor %}
+        {% if waiting | length > 20 %}<li>and {{ waiting | length - 20 }} more</li>{% endif %}
+    </ul>
+    <form method="post" action="{{ url_for('statutory.calculate_waiting') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-outline-primary" type="submit"><i class="bi bi-calculator"></i>Work out the tax</button>
+    </form>
+</section>
+{% endif %}
+
+{% if year %}
+<form method="post" class="panel {{ 'mt-3' if waiting }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="year" value="{{ year }}">
+    <p>Check SSNIT's notice for {{ year }}, then tell {{ app_brand_name }} whether these changed. PAYE bands and contribution rates carry on as they are; if those changed too, <a href="{{ url_for('statutory.new') }}">add a rate version</a> instead.</p>
+    <dl class="row mb-3">
+        {% for name in fields %}
+        <dt class="col-sm-6 col-lg-4">{{ labels[name] }}, {{ previous.ssnit_limits_year }}</dt><dd class="col-sm-6 col-lg-8">{{ previous[name] | cedis }}</dd>
+        {% endfor %}
+    </dl>
+    <fieldset class="yearly-answer">
+        <legend class="form-label fs-6">For {{ year }}, are they the same?</legend>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="radio" name="answer" id="answer-same" value="same" {{ 'checked' if form.answer == 'same' }}>
+            <label class="form-check-label" for="answer-same">The same as {{ previous.ssnit_limits_year }}</label>
+        </div>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="radio" name="answer" id="answer-changed" value="changed" {{ 'checked' if form.answer == 'changed' }}>
+            <label class="form-check-label" for="answer-changed">They changed</label>
+        </div>
+        {{ problem("answer") }}
+        <div class="row g-3 my-1 yearly-changed">
+            {% for name in fields %}
+            <div class="col-md-4">
+                <label class="form-label" for="{{ name }}">{{ labels[name] }} (GHS)</label>
+                <input class="form-control{% if errors[name] or name in unusual %} is-invalid{% endif %}" id="{{ name }}" name="{{ name }}" inputmode="decimal" value="{{ form[name] }}" autocomplete="off"{% if errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+                {{ problem(name) }}
+            </div>
+            {% endfor %}
+        </div>
+    </fieldset>
+    <div class="mt-3">
+        <label class="form-label" for="source">Where you saw it</label>
+        <input class="form-control{% if errors.source %} is-invalid{% endif %}" id="source" name="source" maxlength="300" value="{{ form.source }}" placeholder="For example: SSNIT public notice, 14 January {{ year }}">
+        {{ problem("source") }}
+    </div>
+    {% if unusual %}
+    <div class="alert alert-danger mt-3" role="alert">
+        <strong>That's a big change for one year.</strong>
+        {% for name in unusual %}{{ labels[name] }} would go from {{ previous[name] | cedis }} to {{ form[name] | replace(",", "") | float | cedis }}. {% endfor %}Check the decimal point.
+        <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" name="sure" id="sure" value="1">
+            <label class="form-check-label" for="sure">I've checked, and the figures are right</label>
+        </div>
+    </div>
+    {% endif %}
+    <div class="form-check mt-3">
+        <input class="form-check-input{% if errors.checked %} is-invalid{% endif %}" type="checkbox" name="checked" id="checked" value="1" {{ 'checked' if form.checked }}>
+        <label class="form-check-label" for="checked">I've read SSNIT's notice for {{ year }}</label>
+        {{ problem("checked") }}
+    </div>
+    <button class="btn btn-primary mt-3" type="submit">Confirm for {{ year }}</button>
+</form>
+{% elif previous %}
+<section class="panel {{ 'mt-3' if waiting }}">
+    <p class="mb-2"><i class="bi bi-check-circle text-success"></i> <strong>SSNIT's limits for {{ previous.ssnit_limits_year }} are confirmed.</strong> You'll be reminded each December.</p>
+    <dl class="row mb-0">
+        {% for name in fields %}
+        <dt class="col-sm-6 col-lg-4">{{ labels[name] }}</dt><dd class="col-sm-6 col-lg-8">{{ previous[name] | cedis }}</dd>
+        {% endfor %}
+    </dl>
+</section>
+{% else %}
+<section class="panel"><p class="mb-0">There are no rates yet. <a href="{{ url_for('statutory.new') }}">Add a rate version</a> first.</p></section>
+{% endif %}
+{% endblock %}

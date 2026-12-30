@@ -1027,6 +1027,12 @@ def _calculation_error_text(exc):
     return text.replace("|", "/")[:400]
 
 
+def _waiting_for_yearly_limits(payroll_run, statutory_rate):
+    from app.yearly_rates import covers
+
+    return not covers(statutory_rate, payroll_run.year)
+
+
 def _record_calculation_failure(payroll_run, exc):
     """Discard a failed Calculate pay, then keep the reason on the run."""
     db.session.rollback()
@@ -1086,6 +1092,14 @@ def auto_calculate_on_confirm(payroll_run):
             payroll_run,
             f"{type(exc).__name__}: {exc}",
         )
+        if _waiting_for_yearly_limits(payroll_run, statutory_rate):
+            flash(
+                f"Payroll imported. Its tax can't be worked out yet, because SSNIT's limits for "
+                f"{payroll_run.year} haven't been confirmed in {current_app.config['APP_BRAND_NAME']}. You don't need to upload it "
+                "again: it will be worked out once they are.",
+                "warning",
+            )
+            return
         # The exception repr and the hosting provider's name stay out of this
         # message: it is read by a payroll clerk who has no access to logs and
         # nothing to do with either. The traceback is already in the application

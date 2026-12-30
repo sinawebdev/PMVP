@@ -5,6 +5,20 @@
 <div class="toolbar">
     <a class="btn btn-primary" href="{{ url_for('statutory.new') }}"><i class="bi bi-plus-circle"></i>{% if bureau_id %}Add your rate version{% else %}Add Rate Version{% endif %}</a>
 </div>
+{# The yearly SSNIT limits (app.yearly_rates): the one change here with a season. #}
+{% if not bureau_id and (due_year or waiting) %}
+<div class="alert alert-warning d-flex flex-wrap align-items-center gap-3" role="note">
+    <div class="flex-grow-1">
+        {% if due_year %}<strong>Confirm SSNIT's limits for {{ due_year }}.</strong> Payroll for {{ due_year }} can't be worked out until you do, even if nothing has changed.
+        {% else %}<strong>{{ waiting }} payroll run{{ ' is' if waiting == 1 else 's are' }} waiting for {{ 'its' if waiting == 1 else 'their' }} tax.</strong> The limits {{ 'it needs' if waiting == 1 else 'they need' }} are in now.{% endif %}
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('statutory.yearly') }}">{{ "Confirm limits" if due_year else "Work them out" }}</a>
+</div>
+{% elif bureau_id and due_year %}
+<div class="alert alert-info" role="note">{{ app_brand_name }} hasn't confirmed SSNIT's limits for {{ due_year }} yet. Runs for {{ due_year }} are held until it does, and you don't need to upload them again.</div>
+{% elif stale_own %}
+<div class="alert alert-warning" role="note">Your version from {{ stale_own.effective_from.strftime("%d %b %Y") }} still carries SSNIT's limits for {{ stale_own.ssnit_limits_year }}, so this year's payroll is held for your clients. {{ "Copy" if locks.get(stale_own.id) else "Edit" }} it and set the SSNIT notice year.</div>
+{% endif %}
 <section class="panel">
     <div class="panel-header"><h2><i class="bi bi-bank"></i>Rate Versions</h2><span>{{ rates|length }} versions</span></div>
     <p class="mini-note"><i class="bi bi-shield-check"></i> A run uses the version in force for its own period. You can edit a version until a payroll run that uses it is approved; after that it's locked, so approved pay never changes. To change locked rates, copy the version and give the copy a new start date.</p>

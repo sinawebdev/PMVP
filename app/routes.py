@@ -1,5 +1,5 @@
 from calendar import month_name
-from datetime import datetime
+from datetime import date, datetime
 import os
 import re
 
@@ -328,6 +328,12 @@ def dashboard():
     # disagree.
     from app.access_requests import open_request_count
 
+    from app.permissions import can_manage_statutory
+    from app.yearly_rates import outstanding_year
+
+    rates_year = (
+        outstanding_year() if is_payrolla_staff() and can_manage_statutory(current_user.role) else None
+    )
     risk_signals = platform_risk_signals(
         held_count,
         pending_approvals,
@@ -337,6 +343,9 @@ def dashboard():
         )),
         # Applications to use Payrolla are Payrolla's to review, not a bureau's.
         new_applications=open_request_count() if is_payrolla_staff() else 0,
+        # So are the default rates (app.yearly_rates).
+        rates_year=rates_year,
+        rates_blocking=rates_year == date.today().year,
     )
     # Combined employee (5.5%) + employer (13%) SSF — the figure actually
     # remitted to SSNIT, not just the worker-side deduction.

@@ -47,6 +47,8 @@ OPERATOR_PAGES = (
     _page("Delivery analytics", "distribution.analytics", "analytics delivery rates channels stats statistics", "Delivery rates by channel"),
     _page("Audit trail and expenses", "audit.audit_trail", "audit log trail history changes changed who expenses spend", "Who did what, and recorded spend"),
     _page("Statutory rates", "statutory.index", "statutory rates paye gra tax bands ssnit ssf tier pension rate versions", "PAYE bands and SSNIT rates in use"),
+    _page("Yearly SSNIT limits", "statutory.yearly", "yearly annual ssnit limits notice new year january minimum maximum insurable earnings confirm rates",
+          "Confirm a new year's limits, and work out runs that were waiting"),
     _page("New statutory rate version", "statutory.new", "new rate version paye bands update change rates tax", "Record a change to PAYE or SSNIT"),
     _page("Licences", "plans.licences", "licences licence license plans plan customers renew renewal subscription payments price trial suspend",
           "Every customer's plan, end date and payments"),

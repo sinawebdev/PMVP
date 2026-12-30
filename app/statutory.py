@@ -19,10 +19,10 @@ from datetime import date, datetime
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
-from app import db
+from app import db, yearly_rates
 from app.audit import record_audit
 from app.auth import role_required
-from app.bureau_scope import current_bureau_id
+from app.bureau_scope import current_bureau_id, is_payrolla_staff, payrolla_staff_required
 from app.models import ClientCompany, PayrollRun, StatutoryRate, utc_now
 from app.payroll_calculations import period_start
 from app.payroll_status import CLOSED_STATUSES, REJECTED
@@ -45,8 +45,94 @@ def index():
     active = StatutoryRate.active_for(date.today(), bureau_id)
     return render_template(
         "statutory_rates.html", rates=rates, active=active, locks=rate_locks(),
-        bureau_id=bureau_id,
+        bureau_id=bureau_id, due_year=yearly_rates.outstanding_year(),
+        # A bureau's own version, in force today, that still carries an old year.
+        stale_own=active if (
+            active is not None and active.bureau_id is not None
+            and not yearly_rates.covers(active, date.today().year)
+        ) else None,
+        waiting=len(yearly_rates.waiting_runs()) if is_payrolla_staff() else 0,
     )
+
+
+# --- The yearly SSNIT limits (app.yearly_rates) -----------------------------------
+
+
+def _render_yearly(form=None, errors=None, doubts=None, status=200):
+    year = yearly_rates.outstanding_year()
+    previous = yearly_rates.latest_confirmed()
+    return render_template(
+        "statutory_yearly.html", year=year, previous=previous, waiting=yearly_rates.waiting_runs(),
+        labels=RATE_FIELD_LABELS, fields=yearly_rates.FIELDS, errors=errors or {}, doubts=doubts or {},
+        form=form or {name: f"{getattr(previous, name):.2f}" for name in yearly_rates.FIELDS if previous},
+    ), status
+
+
+@statutory_bp.route("/yearly", methods=["GET", "POST"])
+@role_required(*STATUTORY_ROLES)
+@payrolla_staff_required
+def yearly():
+    """Confirm a new year's SSNIT limits: the same as last year, or changed."""
+    if request.method == "GET":
+        return _render_yearly()
+    year, previous = yearly_rates.outstanding_year(), yearly_rates.latest_confirmed()
+    # The year is posted back so that a page left open over New Year, or already
+    # answered by a colleague, can never confirm a different one.
+    if year is None or request.form.get("year") != str(year):
+        flash("Those limits have already been confirmed.", "info")
+        return redirect(url_for("statutory.yearly"))
+
+    form = {name: (request.form.get(name) or "").strip() for name in (*yearly_rates.FIELDS, "source", "answer")}
+    form["checked"] = bool(request.form.get("checked"))
+    errors, limits = {}, {name: getattr(previous, name) for name in yearly_rates.FIELDS}
+    if form["answer"] not in ("same", "changed"):
+        errors["answer"] = "Choose whether the limits are the same or have changed."
+    if form["answer"] == "changed":
+        for name in yearly_rates.FIELDS:
+            try:
+                value = round(float(form[name].replace(",", "")), 2)
+            except ValueError:
+                value = 0
+            if not (math.isfinite(value) and value > 0):
+                errors[name] = "Enter the amount from the notice, for example 587.80."
+            else:
+                limits[name] = value
+        if not errors and limits["ssnit_min_insurable"] >= limits["ssnit_max_insurable"]:
+            errors["ssnit_max_insurable"] = "The maximum must be more than the minimum."
+    if not form["checked"]:
+        errors["checked"] = f"Tick this once you have read SSNIT's notice for {year}."
+    if len(form["source"]) > 300:
+        errors["source"] = "Keep this under 300 characters."
+    if errors:
+        return _render_yearly(form, errors, status=400)
+    doubts = yearly_rates.doubts(previous, limits, RATE_FIELD_LABELS) if form["answer"] == "changed" else {}
+    if doubts and not request.form.get("sure"):
+        return _render_yearly(form, doubts=doubts, status=400)
+
+    try:
+        same = yearly_rates.confirm(year, limits, form["source"])
+    except yearly_rates.YearlyRatesError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+        return redirect(url_for("statutory.yearly"))
+    db.session.commit()
+    flash(f"SSNIT limits for {year} confirmed" + (", the same as before." if same else "."), "success")
+    return redirect(url_for("statutory.yearly"))
+
+
+@statutory_bp.route("/yearly/calculate-waiting", methods=["POST"])
+@role_required(*STATUTORY_ROLES)
+@payrolla_staff_required
+def calculate_waiting():
+    done, failing = yearly_rates.calculate_waiting()
+    if done:
+        flash(f"Tax worked out for {len(done)} payroll run{'' if len(done) == 1 else 's'}.", "success")
+    if failing:
+        flash(f"{len(failing)} still could not be worked out. Open {'it' if len(failing) == 1 else 'each one'} "
+              "to see why.", "warning")
+    if not done and not failing:
+        flash("No payroll runs were waiting.", "info")
+    return redirect(url_for("statutory.yearly"))
 
 
 def _visible_versions(bureau_id):
