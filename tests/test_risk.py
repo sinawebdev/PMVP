@@ -129,6 +129,22 @@ class RiskEngineTestCase(unittest.TestCase):
         self.assertFalse(codes["headcount_swing"])
         self.assertFalse(evaluate_run(run).held)
 
+    # --- Rule 4: the tax calculation failed --------------------------------
+    def test_rule4_uncalculated_run_is_held_with_or_without_a_baseline(self):
+        for history in (DRAFT, APPROVED):  # no closed baseline, then one
+            with self.subTest(history=history):
+                self._run(status=history, net=1000, workers=10)
+                self._run(status=history, net=1000, workers=10)
+                run = self._run(net=1000, workers=10)
+                self.assertFalse(evaluate_run(run).held)
+
+                run.calculation_error = "Confirm SSNIT limits for this payroll year."
+                verdict = evaluate_run(run)
+                self.assertTrue(verdict.held)
+                self.assertEqual([c.code for c in verdict.tripped], ["tax_calculation"])
+                run.risk_reasons = verdict.reasons_text()
+                self.assertEqual([r["label"] for r in reason_items(run)], ["Tax"])
+
     def test_thresholds_are_the_settled_values(self):
         self.assertEqual(NET_PAY_VARIANCE_PCT, 0.15)
         self.assertEqual(HEADCOUNT_SWING_PCT, 0.20)

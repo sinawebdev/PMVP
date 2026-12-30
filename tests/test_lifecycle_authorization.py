@@ -30,14 +30,20 @@ from app import create_app, db, permissions  # noqa: E402
 from app.models import ClientCompany, PayrollRun  # noqa: E402
 from app.payroll_status import (  # noqa: E402
     APPROVED,
+    AUTO_ACCEPTED,
     DRAFT,
+    HELD,
     PENDING_APPROVAL,
     PROCESSED,
     REJECTED,
+    SUBMITTED,
 )
 
 PREVIEWED = "Previewed"
-ALL_STATUSES = (DRAFT, PENDING_APPROVAL, APPROVED, PROCESSED, REJECTED, PREVIEWED)
+ALL_STATUSES = (
+    DRAFT, SUBMITTED, HELD, AUTO_ACCEPTED, PENDING_APPROVAL,
+    APPROVED, PROCESSED, REJECTED, PREVIEWED,
+)
 
 # Every role that appears anywhere in the operator plane, plus a deliberately
 # unprivileged one (operations_supervisor is in none of the lifecycle groups).
@@ -76,6 +82,9 @@ class PredicateTruthTableTestCase(unittest.TestCase):
     DISTRIBUTE = {"admin", "md", "payroll_officer", "accounts_officer", "payrolla_admin"}
 
     PENDING = {DRAFT, PENDING_APPROVAL}
+    # Awaiting sign-off: PENDING plus the runs the risk gate accepted. They used
+    # to be missing here, so an accepted run said "Approve" with no button.
+    APPROVABLE = {DRAFT, PENDING_APPROVAL, AUTO_ACCEPTED}
     DELETABLE = {DRAFT, PREVIEWED, REJECTED}
     # Payslip distribution gate: a finalized run (Approved or Processed).
     SENDABLE = {APPROVED, PROCESSED}
@@ -109,12 +118,12 @@ class PredicateTruthTableTestCase(unittest.TestCase):
     def test_can_approve_and_reject_run(self):
         for role in ALL_ROLES:
             for status in ALL_STATUSES:
-                expected = role in self.APPROVE and status in self.PENDING
+                expected = role in self.APPROVE and status in self.APPROVABLE
                 with self.subTest(role=role, status=status):
                     self.assertEqual(
                         permissions.can_approve_run(role, _run(status)), expected
                     )
-                    # reject shares the approval group + pending-status gate.
+                    # reject shares the approval group + status gate.
                     self.assertEqual(
                         permissions.can_reject_run(role, _run(status)), expected
                     )

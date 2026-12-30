@@ -49,6 +49,13 @@ RISK_EVER_HELD = (RISK_HELD, RISK_RELEASED)
 # Dashboard counter + client card "still needs action" count.
 PENDING_STATUSES = (DRAFT, PENDING_APPROVAL)
 
+# Awaiting sign-off: what an approver may approve or reject, and what the
+# approval queue lists. Wider than PENDING_STATUSES by the runs the risk gate
+# accepted. Kept apart from it because PENDING_STATUSES also decides which runs
+# may still be recalculated and re-stamped with a statutory rate version, and an
+# accepted run's figures are the ones the gate scored.
+APPROVABLE_STATUSES = (DRAFT, PENDING_APPROVAL, AUTO_ACCEPTED)
+
 # Payslip distribution gate.
 SENDABLE_STATUSES = {APPROVED, PROCESSED}
 
@@ -292,6 +299,14 @@ def recommended_action_for(run, distributed=False):
     if status == HELD:
         return _action(ACTION_REVIEW_HOLD)
     if status in (AUTO_ACCEPTED, PENDING_APPROVAL):
+        # Approving uploaded figures is never the recommended step for a run
+        # whose tax could not be worked out. Point at the one that clears it: an
+        # accepted run cannot be recalculated, but scoring it again holds it, and
+        # a released hold can be.
+        if getattr(run, "calculation_error", None):
+            return _action(
+                ACTION_CALCULATE if status == PENDING_APPROVAL else ACTION_AWAIT_RISK
+            )
         return _action(ACTION_APPROVE)
     if status == APPROVED:
         return _action(ACTION_MARK_PROCESSED)
@@ -305,7 +320,10 @@ def _is_calculated(run):
 
     ``total_workers > 0`` says rows were imported, not that they were costed, so
     this keys on money having been computed. Falls back to the worker count only
-    when the totals column is absent (a stub in a test)."""
+    when the totals column is absent (a stub in a test). A run whose last
+    calculation failed still carries the uploaded totals, so those do not count."""
+    if getattr(run, "calculation_error", None):
+        return False
     total_net = getattr(run, "total_net_pay", None)
     if total_net is None:
         return (getattr(run, "total_workers", 0) or 0) > 0

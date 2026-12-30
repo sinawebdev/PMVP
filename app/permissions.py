@@ -35,10 +35,12 @@ tenant user's data horizon.
 """
 
 from app.payroll_status import (
+    APPROVABLE_STATUSES,
     APPROVED,
     DELETABLE_STATUSES,
     DRAFT,
     PENDING_STATUSES,
+    RISK_RELEASED,
     SENDABLE_STATUSES,
 )
 from app.roles import (
@@ -237,21 +239,33 @@ def can_bulk_approve_reject(role):
 
 
 def can_approve_run(role, run):
-    """May approve a run awaiting sign-off (Draft or Pending Approval).
+    """May approve a run awaiting sign-off (APPROVABLE_STATUSES: Draft, Pending
+    Approval, or accepted by the risk gate).
 
     A run with no worker rows cannot be approved at all, by anyone. Approval is
     the sign-off that releases payslips, and signing off on an empty run means
     attesting to a payroll that pays nobody — the likeliest cause is an import
     that silently produced nothing, which approving would then bless. The status
-    check alone used to allow it (Phase 2, Task 2.4)."""
+    check alone used to allow it (Phase 2, Task 2.4).
+
+    Nor can one whose tax could not be worked out (``calculation_error``): it
+    still shows the uploaded figures, which may have no PAYE or SSNIT taken. The
+    way through is deliberate, not closed: the risk gate holds such a run, and
+    releasing that hold is the recorded decision to accept its figures. Without
+    it, one salary outside the SSNIT range would stop a whole firm's payday."""
     if (getattr(run, "total_workers", 0) or 0) <= 0:
         return False
-    return _in(role, APPROVAL_ROLES) and run.status in PENDING_STATUSES
+    if (
+        getattr(run, "calculation_error", None)
+        and getattr(run, "risk_status", None) != RISK_RELEASED
+    ):
+        return False
+    return _in(role, APPROVAL_ROLES) and run.status in APPROVABLE_STATUSES
 
 
 def can_reject_run(role, run):
-    """May reject a run awaiting sign-off (Draft or Pending Approval)."""
-    return _in(role, APPROVAL_ROLES) and run.status in PENDING_STATUSES
+    """May reject a run awaiting sign-off (APPROVABLE_STATUSES)."""
+    return _in(role, APPROVAL_ROLES) and run.status in APPROVABLE_STATUSES
 
 
 def can_mark_run_processed(role, run):
