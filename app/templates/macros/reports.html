@@ -66,6 +66,27 @@
 {% endmacro %}
 
 
+{# --- SSNIT and Tier 2 reports (app/pension_files.py) ------------------------ #}
+{% set SSNIT_REPORT = "Each worker's Ghana Card and SSNIT number, basic salary and 13.5% contribution, to send to SSNIT with the payment. Add the SSNIT employer number first. If SSNIT's portal gives you its own template, copy these columns into it." %}
+{% set TIER_2_REPORT = "Each worker's basic salary and 5% contribution, for the trustee of the Tier 2 scheme. Add the scheme's details first. Trustees are due this by the last working day of the month, before the payment." %}
+
+{% macro pension_preview(employer_name, file) %}
+<dl class="ds-totals">
+  <div class="ds-total"><dt>Employer</dt><dd>{{ employer_name }}</dd></div>
+  <div class="ds-total"><dt>Contributors</dt><dd>{{ file.contributors }}</dd></div>
+  <div class="ds-total"><dt>Total basic salary</dt><dd>{{ file.basic|cedis }}</dd></div>
+  <div class="ds-total"><dt>Total to pay</dt><dd>{{ file.total|cedis }}</dd></div>
+  {% if file.pay_by %}<div class="ds-total"><dt>Pay by</dt><dd>{{ file.pay_by.day }} {{ file.pay_by.strftime("%B %Y") }}</dd></div>{% endif %}
+</dl>
+{% if file.missing %}
+<p class="rp-blocked">{{ file.missing|length }} worker{{ " has" if file.missing|length == 1 else "s have" }} no Ghana Card or SSNIT number, so the contribution can't be matched to them: {{ file.missing[:5]|join(", ") }}{% if file.missing|length > 5 %} and {{ file.missing|length - 5 }} more{% endif %}. Add it to the employee's record and the file will pick it up.</p>
+{% endif %}
+{% if file.left_out and file.contributors %}
+<p class="rp-why">{{ file.left_out }} worker{{ " on this run is" if file.left_out == 1 else "s on this run are" }} not in the file, because no SSNIT was worked out for them.</p>
+{% endif %}
+{% endmacro %}
+
+
 {# --- GRA PAYE schedule preview ---------------------------------------------- #}
 {% macro gra_preview(employer_name, run) %}
 <dl class="ds-totals">

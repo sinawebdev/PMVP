@@ -54,4 +54,13 @@
        reason=locked) %}
     {{ rp.gra_preview(employer_name, run) }}
   {% endcall %}
+
+  {% for title, why, kind, endpoint in [
+       ("SSNIT contribution report", rp.SSNIT_REPORT, "ssnit", "client.download_ssnit"),
+       ("Tier 2 contribution report", rp.TIER_2_REPORT, "tier-2", "client.download_tier_2")] %}
+  {% set blocked = locked or pensions[kind].blocked %}
+  {% call rp.report(title, why, href=(none if blocked else url_for(endpoint, run_id=run.id)), reason=blocked) %}
+    {{ rp.pension_preview(employer_name, pensions[kind]) }}
+  {% endcall %}
+  {% endfor %}
 {% endblock %}

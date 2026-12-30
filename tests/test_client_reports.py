@@ -26,7 +26,7 @@ from app.excel_utils import bank_listing_groups  # noqa: E402
 from app.models import PayrollRun, User  # noqa: E402
 from app.payroll_status import APPROVED, HELD, PROCESSED  # noqa: E402
 
-EXPORT_PATHS = ["/export", "/export/bank-listing", "/export/gra-paye"]
+EXPORT_PATHS = ["/export", "/export/bank-listing", "/export/gra-paye", "/export/ssnit", "/export/tier-2"]
 
 
 class ClientReportsTestCase(unittest.TestCase):

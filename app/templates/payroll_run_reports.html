@@ -70,6 +70,15 @@
   {{ rp.gra_preview(employer_name, run) }}
 {% endcall %}
 
+{% for title, why, kind, endpoint in [
+     ("SSNIT contribution report", rp.SSNIT_REPORT, "ssnit", "payroll.export_ssnit_route"),
+     ("Tier 2 contribution report", rp.TIER_2_REPORT, "tier-2", "payroll.export_tier_2_route")] %}
+{% set blocked = empty_reason or pensions[kind].blocked %}
+{% call rp.report(title, why, href=(none if blocked else url_for(endpoint, run_id=run.id)), reason=blocked) %}
+  {{ rp.pension_preview(employer_name, pensions[kind]) }}
+{% endcall %}
+{% endfor %}
+
 {% if can_use_raw_engine(role) and run.upload_type == 'raw' %}
 {{ rp.report(
      "Raw hours exports",
