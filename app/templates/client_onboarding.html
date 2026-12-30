@@ -81,7 +81,7 @@
         {% endif %}
     </div>
     {% if client.awaiting_credentials %}
-    <p class="mb-3">Nobody at {{ client.name }} can sign in yet. Invite the person who will run payroll there: they get an email with a link to choose a password.</p>
+    <p class="mb-3">Nobody at {{ client.name }} can sign in yet. Invite the person who will run payroll there: they get an email with a link to choose a password, and they can then add their own colleagues.</p>
     {% if source_request %}<p class="mini-note mb-3"><i class="bi bi-inbox"></i> From the access request sent by {{ source_request.contact_name }} on {{ source_request.created_at.strftime('%d %b %Y') }}.</p>{% endif %}
     <form method="post" action="{{ url_for('invites.invite_admin', client_id=client.id) }}" class="invite-form" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -127,8 +127,12 @@
         {% for login in bureau_logins %}
         <li>
             <div><strong>{{ login.name }}</strong><span>{{ login.email }} · signs in through {{ client.bureau.name }} (payroll bureau)</span></div>
+            {% if login.invite_pending %}
+            <span class="badge text-bg-info">Invited {{ login.invited_at.strftime('%d %b, %H:%M') }}</span>
+            {% else %}
             <span class="badge text-bg-success">Active</span>
             {{ send_reset(login) }}
+            {% endif %}
         </li>
         {% endfor %}
     </ul>

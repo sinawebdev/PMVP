@@ -3,6 +3,7 @@ staff button for someone who phones in (app.password_reset)."""
 import os
 import re
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 os.environ["SKIP_DOTENV"] = "true"
@@ -10,11 +11,13 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["PERSISTENCE_REQUIRED"] = "false"
 
 from app import create_app, db, login_throttle, password_reset  # noqa: E402
+from app.distribution.channels import SendResult  # noqa: E402
 from app.models import AuditTrail, Bureau, ClientCompany, User  # noqa: E402
 from app.roles import BUREAU_ADMIN, CLIENT_ADMIN  # noqa: E402
 
 TENANT = "admin@contoso.com"
 NEW_PASSWORD = "a-fresh-password-9"
+REAL_DISPATCH = password_reset.dispatch
 
 
 class PasswordResetTestCase(unittest.TestCase):
@@ -27,9 +30,19 @@ class PasswordResetTestCase(unittest.TestCase):
         self.ctx = self.app.app_context()
         self.ctx.push()
         self.sent = []
-        patcher = patch("app.password_reset.dispatch", side_effect=self.sent.append)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        # In a request the work runs on a thread; here it runs in line, and the
+        # sender keeps what it was given.
+        for target, replacement in (
+            ("app.password_reset.dispatch", password_reset.send_reset_email),
+            ("app.password_reset.get_sender", lambda _channel: self),
+        ):
+            patcher = patch(target, side_effect=replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def send(self, message):
+        self.sent.append(message)
+        return SendResult(ok=True, provider="test")
 
     def tearDown(self):
         db.session.remove()
@@ -126,13 +139,97 @@ class PasswordResetTestCase(unittest.TestCase):
         self.client.post(link, data={"password": NEW_PASSWORD, "confirm": NEW_PASSWORD})
         self.assertEqual(login_throttle.retry_after([key]), 0)
 
-    def test_the_email_goes_out_on_a_thread(self):
-        patch.stopall()
+    def test_the_lookup_and_the_email_both_happen_off_the_request(self):
+        """Same work in the request for a known and an unknown address."""
+        started = []
+        with patch.object(password_reset.threading, "Thread") as thread, \
+                patch("app.password_reset.dispatch", side_effect=REAL_DISPATCH), \
+                patch("app.password_reset.User") as user_model:
+            thread.side_effect = lambda **kw: started.append(kw["target"]) or thread.return_value
+            self._ask(TENANT)
+            self._ask("nobody@nowhere.example")
+            user_model.query.filter.assert_not_called()
+        self.assertEqual(len(started), 2)
+        self.assertEqual(self.sent, [])
+        for work in started:
+            work()
+        self.assertEqual([m.recipient for m in self.sent], [TENANT])
+
+    # --- who may have a link -------------------------------------------------------
+    def test_a_payrolla_staff_login_never_gets_a_link(self):
+        """Staff reach every company, and nobody is known to own their mailboxes."""
+        for user in User.query.filter(User.client_company_id.is_(None), User.bureau_id.is_(None)):
+            with self.subTest(email=user.email):
+                password_reset.reset()
+                self.assertEqual(self._ask(user.email).status_code, 200)
+                self.assertEqual(self.sent, [])
+                # Not even a correctly signed link works on one.
+                token = password_reset.make_token(user)
+                self.assertEqual(self.client.get(f"/reset-password/{token}").status_code, 410)
+
+    def test_a_removed_colleague_gets_no_link_and_an_earlier_one_dies(self):
         user = User.query.filter_by(email=TENANT).one()
-        with self.app.test_request_context("/forgot-password"):
-            thread = password_reset.dispatch(password_reset.reset_message(user))
-        thread.join(timeout=10)
-        self.assertFalse(thread.is_alive())
+        self._ask(TENANT)
+        link = self._link(self.sent[0])
+        user.disabled_at = datetime.now(timezone.utc)
+        db.session.commit()
+        self.assertEqual(self.client.get(link).status_code, 410)
+        self._ask(TENANT)
+        self.assertEqual(len(self.sent), 1)
+
+        company = self._company()
+        self._login("admin@payrolla.com", "password123")
+        self.client.post(f"/clients/{company.id}/logins/{user.id}/send-reset")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_the_link_points_at_the_real_site_whatever_host_was_asked(self):
+        self.app.config.update(PUBLIC_BASE_URL="https://payrolla.example")
+        self.client.post("/forgot-password", data={"email": TENANT}, headers={"Host": "evil.example"})
+        self.app.config.update(PUBLIC_BASE_URL=None, IS_PRODUCTION=True, SITE_URL="https://site.example")
+        self.client.post("/forgot-password", data={"email": TENANT}, headers={"Host": "evil.example"})
+        bodies = [m.body_text + m.body_html for m in self.sent]
+        self.assertIn("https://payrolla.example/reset-password/", bodies[0])
+        self.assertIn("https://site.example/reset-password/", bodies[1])
+        self.assertNotIn("evil.example", "".join(bodies))
+
+    def test_a_very_long_address_is_refused_before_it_is_stored(self):
+        self.assertEqual(self._ask("a" * 300 + "@example.com").status_code, 400)
+        self.assertEqual(password_reset._hits, {})
+
+    # --- after the reset -------------------------------------------------------------
+    def test_a_new_password_signs_the_account_out_everywhere_else(self):
+        elsewhere = self.app.test_client()
+
+        def signed_in():
+            from flask import g
+
+            g.pop("_login_user", None)
+            return elsewhere.get("/company").status_code == 200
+
+        elsewhere.post("/login", data={"email": TENANT, "password": "password123"})
+        self.assertTrue(signed_in())
+        self._ask(TENANT)
+        self.assertTrue(signed_in())  # asking alone signs nobody out
+        self.client.post(self._link(self.sent[0]), data={"password": NEW_PASSWORD, "confirm": NEW_PASSWORD})
+        self.assertFalse(signed_in())
+        from flask import g
+
+        g.pop("_login_user", None)
+        elsewhere.post("/login", data={"email": TENANT, "password": NEW_PASSWORD})
+        self.assertTrue(signed_in())
+
+    def test_a_session_from_before_the_mark_existed_still_works(self):
+        self._login(TENANT, "password123")
+        with self.client.session_transaction() as session:
+            self.assertEqual(len(session.pop("password_mark")), 32)
+        self.assertEqual(self.client.get("/company").status_code, 200)
+
+    def test_the_link_page_is_not_cached_or_leaked(self):
+        self._ask(TENANT)
+        for path in (self._link(self.sent[0]), "/reset-password/not-a-real-token"):
+            headers = self.client.get(path).headers
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(headers["Referrer-Policy"], "no-referrer")
 
     # --- staff sending the link ----------------------------------------------------------
     def _company(self):

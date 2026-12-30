@@ -12,8 +12,15 @@ How it holds together:
   link does NOT rotate the password: that would let anyone lock a person out
   just by typing their address here.
 - The page answers the same way whether or not an account exists, so it can't
-  be used to find out who has one. The email goes out on a background thread
-  for the same reason: a slow mail relay would otherwise time the answer.
+  be used to find out who has one. Looking the address up, writing the audit row
+  and sending all happen on a background thread, for the same reason: each takes
+  longer when there is an account, and the wait would give it away.
+- Only a customer's own login can be reset this way (``resettable``). Payrolla's
+  staff logins reach every company, and their addresses are not mailboxes anyone
+  is known to control, so no email ever carries a link to one. Nor does one go
+  to a login that was removed from its team.
+- A new password signs the account out everywhere else (app.auth.session_mark),
+  so a reset also gets rid of whoever prompted it.
 - Requests are capped per address and per IP. The Gmail relay sends at most 100
   emails a day, and nobody should be able to spend that on someone's inbox.
   The counters live in this process, with the caveat app.login_throttle states.
@@ -25,7 +32,17 @@ import time as _time
 from datetime import datetime, timezone
 from html import escape
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from flask_login import current_user, logout_user
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import update as sa_update
@@ -42,6 +59,18 @@ from app.permissions import CLIENT_MANAGEMENT_ROLES
 password_reset_bp = Blueprint("password_reset", __name__)
 
 RESET_MAX_AGE = 3600
+# The longest address a mailbox can have. Also bounds what one request can put
+# in the audit trail and the counters below.
+MAX_EMAIL_LENGTH = 254
+
+
+def resettable(user):
+    """Whether an emailed link may reset this login (see the module note)."""
+    return (
+        user is not None
+        and user.disabled_at is None
+        and (user.client_company_id is not None or user.bureau_id is not None)
+    )
 
 
 # --- Links ---------------------------------------------------------------------
@@ -62,16 +91,24 @@ def load_user_from_token(token):
     if not isinstance(data, dict):
         return None
     user = db.session.get(User, data.get("u"))
-    if user is None or user.password_hash[-16:] != data.get("h"):
+    # Checked again here: a login can be removed after its link was sent.
+    if not resettable(user) or user.password_hash[-16:] != data.get("h"):
         return None
     return user
 
 
+def _link_base():
+    """The site's own address. Anyone can ask for a link, so in production it
+    never comes from the request: a forged Host header would otherwise put
+    someone else's site in a genuine email."""
+    cfg = current_app.config
+    base = cfg.get("PUBLIC_BASE_URL") or (cfg["SITE_URL"] if cfg["IS_PRODUCTION"] else request.url_root)
+    return base.rstrip("/")
+
+
 def reset_message(user):
     """The reset email for ``user``, with a fresh link."""
-    path = url_for("password_reset.choose", token=make_token(user))
-    base = (current_app.config.get("PUBLIC_BASE_URL") or request.url_root).rstrip("/")
-    link = base + path
+    link = _link_base() + url_for("password_reset.choose", token=make_token(user))
     app_name = current_app.config.get("APP_BRAND_NAME") or current_app.config.get("APP_NAME", "Payrolla")
     text = (
         f"Hello {user.name},\n\n"
@@ -92,16 +129,31 @@ def reset_message(user):
                            body_text=text, body_html=html)
 
 
-def dispatch(message):
-    """Send ``message`` on a background thread so the page answers in the same
-    time whether or not an email went out. Returns the thread (tests join it)."""
+def send_reset_email(email, ip):
+    """Email a link if ``email`` belongs to a login that may have one."""
+    user = User.query.filter(db.func.lower(User.email) == email).first()
+    if not resettable(user):
+        return
+    message = reset_message(user)
+    record_audit("Password reset link sent", user, f"Requested from the sign-in page. ip={ip}")
+    db.session.commit()
+    result = get_sender("email").send(message)
+    if not result.ok:
+        current_app.logger.warning("[password-reset] email did not send: %s", result.error)
+
+
+def dispatch(email, ip):
+    """Run :func:`send_reset_email` on a background thread, whether or not there
+    is an account, so both answers take the same time. Returns the thread."""
     app = current_app._get_current_object()
+    base = _link_base()
 
     def _send():
-        with app.app_context():
-            result = get_sender("email").send(message)
-            if not result.ok:
-                app.logger.warning("[password-reset] email did not send: %s", result.error)
+        with app.test_request_context(base_url=base):
+            try:
+                send_reset_email(email, ip)
+            except Exception:  # noqa: BLE001 - nobody is waiting to be told
+                app.logger.exception("[password-reset] could not send a reset email")
 
     thread = threading.Thread(target=_send, name="password-reset-email", daemon=True)
     thread.start()
@@ -157,22 +209,27 @@ def forgot():
     if request.method == "GET":
         return render_template("forgot_password.html", sent=False, email="", error=None)
     email = (request.form.get("email") or "").strip().lower()
-    if not is_valid_email(email):
-        return render_template("forgot_password.html", sent=False, email=email,
+    if len(email) > MAX_EMAIL_LENGTH or not is_valid_email(email):
+        return render_template("forgot_password.html", sent=False, email=email[:MAX_EMAIL_LENGTH],
                                error="Enter the email address you sign in with."), 400
     allowed, ip = _within_caps(email)
-    user = User.query.filter(db.func.lower(User.email) == email).first() if allowed else None
-    if user is not None:
-        message = reset_message(user)
-        record_audit("Password reset link sent", user, f"Requested from the sign-in page. ip={ip}")
-        db.session.commit()
-        dispatch(message)
+    if allowed:
+        dispatch(email, ip)
     # The same answer whatever happened above.
     return render_template("forgot_password.html", sent=True, email=email, error=None)
 
 
 @password_reset_bp.route("/reset-password/<token>", methods=["GET", "POST"])
 def choose(token):
+    # The address of this page is the key to the account: keep it out of the
+    # browser's cache and out of the Referer sent to anything the page loads.
+    response = make_response(_choose(token))
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+def _choose(token):
     user = load_user_from_token(token)
     if user is None:
         return render_template("reset_password.html", invalid=True), 410
@@ -226,6 +283,9 @@ def admin_send(client_id, user_id):
     )
     if not belongs:
         abort(404)
+    if user.disabled_at is not None:
+        flash(f"{user.name} was removed from the team, so there is no sign-in to reset.", "info")
+        return redirect(url_for("main.client_onboarding", client_id=company.id))
     back = redirect(url_for("main.client_onboarding", client_id=company.id))
     if user.invite_pending:
         flash(f"{user.email} hasn't accepted the invite yet. Use Resend instead.", "info")

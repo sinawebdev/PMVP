@@ -702,7 +702,7 @@ def render_onboarding(client, invite_errors=None, invite_form=None):
     from app.bureau_scope import is_payrolla_staff
 
     bureau_logins = (
-        User.query.filter_by(bureau_id=client.bureau_id).order_by(User.id).all()
+        User.query.filter_by(bureau_id=client.bureau_id, disabled_at=None).order_by(User.id).all()
         if client.bureau_home and client.bureau_id is not None and is_payrolla_staff() else []
     )
     source = (

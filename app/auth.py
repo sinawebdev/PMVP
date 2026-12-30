@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from functools import wraps
 
 from flask import (
@@ -31,6 +33,17 @@ auth_bp = Blueprint("auth", __name__)
 # enumerate the entire user list without a single successful login. Burning the
 # same work on the miss path removes the signal.
 _DUMMY_PASSWORD_HASH = generate_password_hash("payrolla-nonexistent-account-placeholder")
+
+
+def session_mark(user):
+    """What a session remembers about the password it was opened with.
+
+    Set when someone signs in and compared on every request (app.load_user), so
+    changing a password ends every session opened with the old one. A keyed
+    digest, because a session cookie is signed but readable.
+    """
+    key = current_app.config["SECRET_KEY"].encode("utf8")
+    return hmac.new(key, f"{user.id}:{user.password_hash}".encode("utf8"), hashlib.sha256).hexdigest()[:32]
 
 
 def _verify_credentials(user, password):

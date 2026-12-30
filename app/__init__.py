@@ -9,8 +9,8 @@ from urllib.parse import urlsplit
 import click
 
 from dotenv import load_dotenv
-from flask import Flask, flash, redirect, render_template, request, url_for
-from flask_login import LoginManager
+from flask import Flask, flash, redirect, render_template, request, session, url_for
+from flask_login import LoginManager, user_logged_in
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
 
@@ -1401,4 +1401,20 @@ def load_user(user_id):
     # not when its session cookie happens to expire.
     if user is not None and user.disabled_at is not None:
         return None
+    # Nor does a session outlive the password it was opened with. One from before
+    # this check carries no mark; it is left to expire within its eight hours.
+    if user is not None:
+        from app.auth import session_mark
+
+        mark = session.get("password_mark")
+        if mark is not None and mark != session_mark(user):
+            return None
     return user
+
+
+@user_logged_in.connect
+def _remember_password_mark(_app, user, **_extra):
+    # A signal rather than a line in login(): accepting an invite signs in too.
+    from app.auth import session_mark
+
+    session["password_mark"] = session_mark(user)
