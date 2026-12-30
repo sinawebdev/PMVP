@@ -162,9 +162,19 @@ class ConfirmTests(YearlyRatesTestCase):
         staff, slip = self._staff(), {**CHANGED, "ssnit_min_insurable": "6760.80"}
         page = staff.post("/statutory-rates/yearly", data=slip)
         self.assertEqual(page.status_code, 400)
-        self.assertIn("big change for one year", page.get_data(as_text=True))
+        self.assertIn("a big change for one year", page.get_data(as_text=True))
         self.assertEqual(yearly_rates.outstanding_year(), 2027)
         self.assertEqual(staff.post("/statutory-rates/yearly", data={**slip, "sure": "1"}).status_code, 302)
+
+    def test_a_payment_left_at_last_years_figure_is_questioned(self):
+        staff, left = self._staff(), {**CHANGED, "ssnit_min_monthly_remittance": "79.40"}
+        page = staff.post("/statutory-rates/yearly", data=left)
+        self.assertEqual(page.status_code, 400)
+        self.assertIn("about GHS 91.27", page.get_data(as_text=True))
+        # This year's own published figures raise no question.
+        rate = StatutoryRate.active_for(date(2026, 12, 1))
+        self.assertEqual(yearly_rates.doubts(rate, {n: getattr(rate, n) for n in yearly_rates.FIELDS},
+                                             dict.fromkeys(yearly_rates.FIELDS, "x")), {})
 
     def test_a_stale_page_cannot_confirm_another_year_or_confirm_twice(self):
         staff = self._staff()

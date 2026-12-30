@@ -54,7 +54,7 @@
             {% for name in fields %}
             <div class="col-md-4">
                 <label class="form-label" for="{{ name }}">{{ labels[name] }} (GHS)</label>
-                <input class="form-control{% if errors[name] or name in unusual %} is-invalid{% endif %}" id="{{ name }}" name="{{ name }}" inputmode="decimal" value="{{ form[name] }}" autocomplete="off"{% if errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
+                <input class="form-control{% if errors[name] or name in doubts %} is-invalid{% endif %}" id="{{ name }}" name="{{ name }}" inputmode="decimal" value="{{ form[name] }}" autocomplete="off"{% if errors[name] %} aria-invalid="true" aria-describedby="{{ name }}-error"{% endif %}>
                 {{ problem(name) }}
             </div>
             {% endfor %}
@@ -65,10 +65,10 @@
         <input class="form-control{% if errors.source %} is-invalid{% endif %}" id="source" name="source" maxlength="300" value="{{ form.source }}" placeholder="For example: SSNIT public notice, 14 January {{ year }}">
         {{ problem("source") }}
     </div>
-    {% if unusual %}
+    {% if doubts %}
     <div class="alert alert-danger mt-3" role="alert">
-        <strong>That's a big change for one year.</strong>
-        {% for name in unusual %}{{ labels[name] }} would go from {{ previous[name] | cedis }} to {{ form[name] | replace(",", "") | float | cedis }}. {% endfor %}Check the decimal point.
+        <strong>Please check {{ 'this figure' if doubts | length == 1 else 'these figures' }}.</strong>
+        <ul class="mb-0">{% for question in doubts.values() %}<li>{{ question }}</li>{% endfor %}</ul>
         <div class="form-check mt-2">
             <input class="form-check-input" type="checkbox" name="sure" id="sure" value="1">
             <label class="form-check-label" for="sure">I've checked, and the figures are right</label>
