@@ -631,6 +631,10 @@ def client_form(client=None):
             from app.access_requests import mark_approved
 
             mark_approved(source, client)
+        if creating and client.bureau_id is None:
+            from app.licence_records import start_trial
+
+            start_trial(client, "enterprise", current_user.id)
         record_audit(
             "Client company onboarded" if creating else "Client company updated",
             client,

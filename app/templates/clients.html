@@ -9,7 +9,7 @@
    plane a page action did that. btn-light, because this bar is the teal
    header — the same pair those pages use. #}
 {% if is_payrolla_staff %}<a class="btn btn-outline-light btn-sm" href="{{ url_for('demo.index') }}"><i class="bi bi-easel"></i>Demo workspace</a>{% endif %}
-{% if is_payrolla_staff and config.TRIAL_LICENCE_SIGNING_KEY %}<a class="btn btn-outline-light btn-sm" href="{{ url_for('licences.ledger') }}"><i class="bi bi-key"></i>Desktop licences</a>{% endif %}
+{% if is_payrolla_staff and not config.IS_DESKTOP %}<a class="btn btn-outline-light btn-sm" href="{{ url_for('plans.licences') }}"><i class="bi bi-patch-check"></i>Licences</a>{% endif %}
 <a class="btn btn-light btn-sm" href="{{ url_for('main.add_client') }}"><i class="bi bi-building-add"></i>Add Client Company</a>
 {% endblock %}
 {% block content %}

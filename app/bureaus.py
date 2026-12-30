@@ -23,11 +23,13 @@ in BUREAU_ENDPOINTS) nor by anyone but Payrolla staff (payrolla_staff_required).
 import re
 
 from flask import Blueprint, flash, redirect, url_for
+from flask_login import current_user
 
 from app import db
 from app.audit import record_audit
 from app.auth import role_required
 from app.bureau_scope import payrolla_staff_required
+from app.licence_records import move_to_bureau, start_trial
 from app.models import AccessRequest, Bureau, ClientCompany, User
 from app.permissions import CLIENT_MANAGEMENT_ROLES
 from app.roles import BUREAU_ADMIN, BUREAU_OFFICER, CLIENT_ADMIN, CLIENT_PREPARER, normalise_role
@@ -107,6 +109,7 @@ def approve_own_payroll(request_id):
                  bureau_id=bureau.id, password_hash="!")
     db.session.add(admin)
     db.session.flush()
+    start_trial(bureau, "enterprise", current_user.id)
     result = send_invite(admin, company)
     mark_approved(entry, company)
     record_audit("Company set up to run its own payroll", company,
@@ -147,6 +150,7 @@ def approve_request(request_id):
                  bureau_id=bureau.id, password_hash="!")
     db.session.add(admin)
     db.session.flush()
+    start_trial(bureau, "bureau", current_user.id)
     result = send_invite(admin, bureau)
     _review(entry, ACCESS_APPROVED)
     record_audit("Payroll bureau created", bureau,
@@ -178,6 +182,7 @@ def convert_company(client_id):
     db.session.flush()
     company.bureau_id = bureau.id
     company.bureau_home = True
+    move_to_bureau(company, bureau)
     moved = []
     for user in User.query.filter_by(client_company_id=company.id).all():
         role = ROLE_ON_CONVERSION.get(normalise_role(user.role))

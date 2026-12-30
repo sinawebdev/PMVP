@@ -1,0 +1,25 @@
+{# What a customer reads about their own licence. One wording for both portals;
+   each page supplies its own shell and classes. Nothing here says work will be
+   stopped, because today nothing is (app.licence_records). #}
+{% macro status_line(now, grace_days) -%}
+{%- set ends = now.ends_on.strftime('%d %B %Y').lstrip('0') if now.ends_on else "" -%}
+{%- if now.state == 'none' -%}You don't have a licence on record yet.
+{%- elif now.state == 'suspended' -%}Your licence is suspended.
+{%- elif now.state == 'upcoming' -%}Your licence starts on {{ now.licence.starts_on.strftime('%d %B %Y').lstrip('0') }}.
+{%- elif now.state in ('grace', 'ended') -%}Your licence ended on {{ ends }}.
+{%- else -%}You're covered until {{ ends }}.
+{%- endif -%}
+{%- endmacro %}
+
+{% macro next_step(now) -%}
+{%- if now.state in ('none', 'suspended', 'grace', 'ended', 'ending') -%}
+To {{ "sort this out" if now.state in ('none', 'suspended') else "renew" }}, email <a class="text-link" href="mailto:{{ support_email }}">{{ support_email }}</a>.
+{%- else -%}
+To change your plan or add more staff, email <a class="text-link" href="mailto:{{ support_email }}">{{ support_email }}</a>.
+{%- endif -%}
+{%- endmacro %}
+
+{# The line across the top of every page for the customer's administrator. #}
+{% macro notice(licence_notice, href) -%}
+{{ licence_notice.text }} <a class="text-link" href="{{ href }}">See your plan</a>
+{%- endmacro %}

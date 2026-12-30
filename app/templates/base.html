@@ -115,7 +115,8 @@
             </summary>
             <div class="utility-pop">
               <p class="utility-pop-head">{{ user_display_name or 'Signed in' }}{% if current_bureau %}<span class="utility-pop-org">{{ current_bureau.name }} · payroll bureau</span>{% endif %}</p>
-              {% if current_bureau and can_manage_team(role) %}<a href="{{ url_for('team.bureau_team') }}">{{ shell_ui.icon('users', 17) }}Team</a>{% endif %}
+              {% if current_bureau and can_manage_team(role) %}<a href="{{ url_for('team.bureau_team') }}">{{ shell_ui.icon('users', 17) }}Team</a>
+              {% if not config.IS_DESKTOP %}<a href="{{ url_for('plans.bureau_plan') }}">{{ shell_ui.icon('receipt', 17) }}Your plan</a>{% endif %}{% endif %}
               <a class="utility-pop-logout" href="{{ url_for('auth.logout') }}">{{ shell_ui.icon('logout', 17) }}Log out</a>
             </div>
           </details>
@@ -169,6 +170,10 @@
         {% if current_bureau and current_bureau.is_demo %}
         {# The staff-only demo workspace (app.demo_workspace): say so on every page. #}
         <div class="alert alert-info demo-banner" role="note"><strong>Demo workspace.</strong> Sample companies and made-up payroll. Payslips are never sent.</div>
+        {% endif %}
+        {% if licence_notice and request.endpoint != 'plans.bureau_plan' %}
+        {% from "macros/plan.html" import notice as plan_notice %}
+        <div class="alert alert-{{ 'danger' if licence_notice.urgent else 'warning' }}" role="note">{{ plan_notice(licence_notice, url_for('plans.bureau_plan')) }}</div>
         {% endif %}
         <div class="content-enter">
             {% block content %}{% endblock %}

@@ -903,6 +903,12 @@ def create_app():
     app.register_blueprint(oversight_bp)
     app.register_blueprint(notifications_bp)
     app.register_blueprint(team_bp)
+    # Imported everywhere, so migrations and create_all know the tables; the
+    # screens stay off a desktop install (see app.licence_pages).
+    from app.licence_pages import plans_bp
+
+    if not is_desktop:
+        app.register_blueprint(plans_bp)
 
     # Payroll bureaus: hold a bureau's staff to their own client companies on
     # the operator plane. Deny by default (app/bureau_scope.py).
@@ -980,6 +986,22 @@ def create_app():
         except Exception:  # noqa: BLE001
             db.session.rollback()
             return {"notif_unread": 0}
+
+    @app.context_processor
+    def inject_licence_notice():
+        # One line for a customer's administrator when their licence is ending or
+        # has ended. Fails soft, like the badge above: it is on every page.
+        from flask_login import current_user
+
+        if app.config["IS_DESKTOP"]:
+            return {"licence_notice": None}
+        try:
+            from app.licence_records import notice_for
+
+            return {"licence_notice": notice_for(current_user)}
+        except Exception:  # noqa: BLE001
+            db.session.rollback()
+            return {"licence_notice": None}
 
     @app.context_processor
     def inject_navigation():

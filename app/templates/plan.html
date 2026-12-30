@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "macros/breadcrumbs.html" as bc %}
+{% import "macros/plan.html" as plan_ui with context %}
+{% block title %}Your plan · {{ app_name }}{% endblock %}
+{% block page_title %}Your plan{% endblock %}
+{% block page_subtitle %}{{ customer_name }}{% endblock %}
+{% block breadcrumbs %}
+{{ bc.trail([("Dashboard", url_for('main.dashboard')), ("Your plan", None)]) }}
+{% endblock %}
+{% block content %}
+<section class="panel">
+    <div class="panel-header">
+        <h2><i class="bi bi-patch-check"></i>{{ plan or "No plan yet" }}</h2>
+        <span class="badge text-bg-{{ now.tone }}">{{ now.label }}</span>
+    </div>
+    <p>{{ plan_ui.status_line(now, grace_days) }} {{ plan_ui.next_step(now) }}</p>
+    {% if now.licence %}
+    <p class="mb-1"><strong>Active staff across your companies</strong></p>
+    <p>{{ "{:,}".format(employees) }} of {{ "{:,}".format(now.licence.employee_limit) }}{% if employees > now.licence.employee_limit %} <span class="badge text-bg-warning">Over your limit</span>{% endif %}</p>
+    <p class="mb-1"><strong>Included</strong></p>
+    <ul class="mb-0">{% for feature in features %}<li>{{ feature }}</li>{% endfor %}</ul>
+    {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% import "macros/breadcrumbs.html" as bc %}
+{% set heading = "Edit licence" if licence else "New licence" %}
+{% block title %}{{ heading }} · {{ customer.name }}{% endblock %}
+{% block page_title %}{{ heading }}{% endblock %}
+{% block page_subtitle %}{{ customer.name }}{% endblock %}
+{% block breadcrumbs %}
+{{ bc.trail([
+    ("Licences", url_for('plans.licences')),
+    (customer.name, url_for('plans.customer', key=customer.key)),
+    (heading, None),
+]) }}
+{% endblock %}
+{% macro problem(name) %}{% if errors[name] %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% macro state(name) %}{% if errors[name] %} is-invalid" aria-invalid="true" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% block content %}
+<form method="post" class="panel" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset>
+        <legend class="form-label fs-6">Plan</legend>
+        {% for plan in plans %}
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="radio" name="plan" id="plan-{{ plan.key }}" value="{{ plan.key }}" {{ 'checked' if values.plan == plan.key }}>
+            <label class="form-check-label" for="plan-{{ plan.key }}"><strong>{{ plan.name }}</strong> <span class="text-muted">usually up to {{ "{:,}".format(plan.employee_limit) }} staff</span><br>
+                <span class="text-muted small">{{ feature_labels(plan.key) | join(". ") }}.</span></label>
+        </div>
+        {% endfor %}
+        {{ problem("plan") }}
+    </fieldset>
+    <div class="row g-3 mt-1">
+        <div class="col-md-4">
+            <label class="form-label" for="kind">Type</label>
+            <select class="form-select{{ state('kind') }}" id="kind" name="kind">
+                {% for key, label in kinds.items() %}<option value="{{ key }}" {{ 'selected' if values.kind == key }}>{{ label }}</option>{% endfor %}
+            </select>{{ problem("kind") }}
+        </div>
+        <div class="col-md-4">
+            <label class="form-label" for="employee_limit">Active staff allowed</label>
+            <input class="form-control{{ state('employee_limit') }}" id="employee_limit" name="employee_limit" inputmode="numeric" value="{{ values.employee_limit }}" required>{{ problem("employee_limit") }}
+        </div>
+        <div class="col-md-4">
+            <label class="form-label" for="amount">Price for the whole term (GHS)</label>
+            <input class="form-control{{ state('amount') }}" id="amount" name="amount" inputmode="decimal" value="{{ values.amount }}" placeholder="Leave blank if none">{{ problem("amount") }}
+        </div>
+        <div class="col-md-4">
+            <label class="form-label" for="starts_on">First day covered</label>
+            <input class="form-control{{ state('starts_on') }}" type="date" id="starts_on" name="starts_on" value="{{ values.starts_on }}" required>{{ problem("starts_on") }}
+        </div>
+        <div class="col-md-4">
+            <label class="form-label" for="ends_on">Last day covered</label>
+            <input class="form-control{{ state('ends_on') }}" type="date" id="ends_on" name="ends_on" value="{{ values.ends_on }}" required>{{ problem("ends_on") }}
+        </div>
+        <div class="col-12">
+            <label class="form-label" for="notes">Notes, for {{ app_brand_name }} staff only</label>
+            <textarea class="form-control{{ state('notes') }}" id="notes" name="notes" rows="3" maxlength="2000">{{ values.notes }}</textarea>{{ problem("notes") }}
+        </div>
+    </div>
+    <div class="d-flex gap-2 mt-3">
+        <button class="btn btn-primary" type="submit">{{ "Save changes" if licence else "Add licence" }}</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('plans.customer', key=customer.key) }}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

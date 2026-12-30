@@ -1,0 +1,25 @@
+{% extends "client/base.html" %}
+{% import "macros/plan.html" as plan_ui with context %}
+{% block title %}Your plan — {{ company.name }}{% endblock %}
+{% block body %}
+  <div class="page-bar">
+    <div class="page-head">
+      <h1>Your plan</h1>
+      {% if not run_by %}<p class="sub">{{ plan or "No plan yet" }} <span class="badge {{ now.portal_tone }}">{{ now.label }}</span></p>{% endif %}
+    </div>
+  </div>
+  <div class="panel stack">
+    {% if run_by %}
+    <p>{{ run_by }} runs your payroll, and its {{ app_brand_name }} licence covers {{ company.name }}. There's nothing for you to renew.</p>
+    {% else %}
+    <p>{{ plan_ui.status_line(now, grace_days) }} {{ plan_ui.next_step(now) }}</p>
+    {% if now.licence %}
+    <p><strong>Active staff:</strong> {{ "{:,}".format(employees) }} of {{ "{:,}".format(now.licence.employee_limit) }}{% if employees > now.licence.employee_limit %} <span class="badge warn">Over your limit</span>{% endif %}</p>
+    <div>
+      <p><strong>Included</strong></p>
+      <ul>{% for feature in features %}<li>{{ feature }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% endif %}
+  </div>
+{% endblock %}

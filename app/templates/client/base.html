@@ -111,11 +111,12 @@
 
           {% if can_manage_branding(role) or can_manage_company_team(role) %}
           <details class="utility-menu">
-            <summary class="utility-btn" {% if ep in ('client.branding', 'team.company_team') %}aria-current="page"{% endif %}>
+            <summary class="utility-btn" {% if ep in ('client.branding', 'team.company_team', 'plans.company_plan') %}aria-current="page"{% endif %}>
               {{ shell_ui.icon('settings', 19) }}<span class="sr-only">Settings</span>
             </summary>
             <div class="utility-pop">
-              {% if can_manage_company_team(role) %}<a href="{{ url_for('team.company_team') }}">{{ shell_ui.icon('users', 17) }}Team</a>{% endif %}
+              {% if can_manage_company_team(role) %}<a href="{{ url_for('team.company_team') }}">{{ shell_ui.icon('users', 17) }}Team</a>
+              {% if not config.IS_DESKTOP %}<a href="{{ url_for('plans.company_plan') }}">{{ shell_ui.icon('receipt', 17) }}Your plan</a>{% endif %}{% endif %}
               {% if can_manage_branding(role) %}<a href="{{ url_for('client.branding') }}">{{ shell_ui.icon('palette', 17) }}Branding</a>{% endif %}
             </div>
           </details>
@@ -154,6 +155,10 @@
       {% if company and company.is_demo %}
       {#- The staff-only demo workspace (app.demo_workspace): say so on every page. -#}
       <div class="flash info demo-banner" role="note"><strong>Demo company.</strong> Made-up staff and payroll. Payslips are never sent.</div>
+      {% endif %}
+      {% if licence_notice and ep != 'plans.company_plan' %}
+      {% from "macros/plan.html" import notice as plan_notice %}
+      <div class="flash {{ 'danger' if licence_notice.urgent else 'warning' }}" role="note">{{ plan_notice(licence_notice, url_for('plans.company_plan')) }}</div>
       {% endif %}
       {#- Whose data is this? Rendered once here for every client page rather
           than in each template, because that is exactly how four pages ended up
